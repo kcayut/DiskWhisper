@@ -25,8 +25,24 @@ struct SaveControls: View {
     }
 }
 
+struct DeviceCounterLabel: View {
+    let value: UInt64?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Label("disk0 裝置累計", systemImage: "internaldrive")
+                .foregroundStyle(.secondary)
+            Text(bytes(value)).fontWeight(.semibold).monospacedDigit()
+            Image(systemName: "info.circle").foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .help("裝置計數器自初始化以來的寫入量，包含開啟 DiskWhisper 前的資料。可與活動監視器底部的寫入總量對照。兩者涵蓋的磁碟可能不同。裝置重設後會重新累計。")
+    }
+}
+
 struct SummaryView: View {
-    static let size = NSSize(width: 332, height: 354)
+    static let size = NSSize(width: 332, height: 380)
     static func size(for model: Model) -> NSSize {
         NSSize(width: size.width, height: size.height + (model.budgetGB > 0 || model.rateMB > 0 ? 26 : 0))
     }
@@ -58,6 +74,7 @@ struct SummaryView: View {
                     .foregroundStyle(.secondary)
                     .help("最近一次取樣的平均寫入速率")
             }.monospacedDigit()
+            DeviceCounterLabel(value: report?.deviceCounter).frame(height: 18)
             if model.budgetGB > 0 || model.rateMB > 0 {
                 HStack {
                     if model.budgetGB > 0 {

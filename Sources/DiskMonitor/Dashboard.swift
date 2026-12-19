@@ -106,8 +106,8 @@ struct Dashboard: View {
                 controls
             }
             HStack(spacing: 12) {
-                metric("裝置寫入 · disk0", "internaldrive.fill", bytes(value.disk), ink)
-                    .help("裝置層寫入量，包含系統寫入。無法取得資料時顯示 —。")
+                metric(deviceTitle(picked), "internaldrive.fill", bytes(value.disk), ink)
+                    .help("只計入所選時段的有效取樣。沒有取樣或無法讀取時顯示 —。")
                 metric("可讀程序寫入", "square.stack.3d.up.fill", bytes(value.samples > 0 ? value.processBytes : nil), sea)
                     .help("所有可讀程序的寫入差值。此數值與 disk0 統計範圍不同，請分開解讀。")
                 metric("監視器自身寫入", "waveform.path.ecg", bytes(value.samples > 0 ? value.monitor : nil), .orange)
@@ -194,6 +194,12 @@ struct Dashboard: View {
         }
     }
 
+    private func deviceTitle(_ picked: Slot?) -> String {
+        if picked != nil { return "所選時段 · disk0" }
+        if model.snapshot != nil { return "存檔合計 · disk0" }
+        return live ? "近 15 分鐘 · disk0" : "當日寫入 · disk0"
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
@@ -211,8 +217,12 @@ struct Dashboard: View {
                 if let day = model.day {
                     DayNavigation(model: model, selected: day)
                 } else {
-                    Label("即時監控", systemImage: "waveform.path.ecg").font(.headline)
-                    Text("每 30 秒一格").font(.callout).foregroundStyle(.secondary)
+                    DeviceCounterLabel(value: model.report?.deviceCounter)
+                    if let report = model.report {
+                        let seconds = report.timeline.values.reduce(0) { $0 + $1.seconds }
+                        Text("近 15 分鐘已取樣 " + Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
+                            .foregroundStyle(.secondary).font(.callout).monospacedDigit()
+                    }
                 }
                 Spacer(minLength: 0)
                 Button(action: model.openSettings) {

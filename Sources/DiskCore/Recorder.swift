@@ -6,7 +6,9 @@ public struct Report {
     public let day: Date?
     public let listed: Int
     public let readable: Int
-    public let deviceAvailable: Bool
+    // Absolute driver reading, separate from the deltas that feed charts and archives.
+    public let deviceCounter: UInt64?
+    public var deviceAvailable: Bool { deviceCounter != nil }
     public let warning: String?
     public let timeline: [Int: Bucket]
     public let pending: Bool
@@ -114,7 +116,7 @@ public final class Recorder {
         func report(_ timeline: Timeline, day: Date? = nil, dayWarning: String? = nil) -> Report {
             let warning = history.truncated ? "待存資料已達上限，部分紀錄已捨棄。" : history.warning ?? dayWarning
             return Report(timestamp: current.time, day: day, listed: current.listed,
-                          readable: current.entries.count, deviceAvailable: current.diskID != nil,
+                          readable: current.entries.count, deviceCounter: current.diskID == nil ? nil : current.bytes,
                           warning: warning, timeline: timeline, pending: history.hasPending)
         }
         if let summary {
