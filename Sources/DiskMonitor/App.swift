@@ -170,13 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private func createWindow() {
-        let controller = NSHostingController(rootView: Dashboard(model: model))
-        controller.sizingOptions = []
-        window = NSWindow(contentViewController: controller)
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: DashboardViewport.initial),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
         window.title = "DiskWhisper"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 850, height: 670))
-        window.contentMinSize = NSSize(width: 740, height: 590)
+        window.contentView = DashboardViewport(model: model)
+        window.contentMinSize = DashboardViewport.minimum
         window.center()
         window.isReleasedWhenClosed = false
         window.isRestorable = false

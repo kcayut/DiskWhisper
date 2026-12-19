@@ -134,7 +134,7 @@ struct Dashboard: View {
             footer
         }
         .padding(18)
-        .frame(minWidth: 740, minHeight: 590)
+        .frame(minWidth: DashboardViewport.canvas.width, minHeight: DashboardViewport.canvas.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
