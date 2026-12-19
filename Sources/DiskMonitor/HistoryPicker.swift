@@ -26,7 +26,7 @@ struct HistoryPicker: View {
         _mode = State(initialValue: mode)
     }
 
-    private var intervalFormatter: DateIntervalFormatter {
+    private func intervalFormatter() -> DateIntervalFormatter {
         let format = DateIntervalFormatter()
         format.locale = tr.locale
         format.dateStyle = .short
@@ -35,6 +35,7 @@ struct HistoryPicker: View {
     }
 
     var body: some View {
+        let formatter = intervalFormatter()
         VStack(alignment: .leading, spacing: 14) {
             Picker(tr("檢視方式"), selection: $mode) {
                 Text(tr("歷史統計")).tag(HistoryMode.statistics)
@@ -78,7 +79,7 @@ struct HistoryPicker: View {
                     List(files, selection: $selection) { file in
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(file.interval.map { intervalFormatter.string(from: $0.start, to: $0.end) } ?? file.url.lastPathComponent)
+                                Text(file.interval.map { formatter.string(from: $0.start, to: $0.end) } ?? file.url.lastPathComponent)
                                     .lineLimit(1).truncationMode(.middle)
                                 Text(tr("儲存於 {0}", file.modified.formatted(Date.FormatStyle(date: .numeric, time: .standard, locale: tr.locale))))
                                     .font(.caption).foregroundStyle(.secondary)

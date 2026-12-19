@@ -77,7 +77,6 @@ enum AppLanguage: String, CaseIterable {
         "載入歷史紀錄": ("Open History", "履歴を開く"),
         "歷史統計": ("Statistics", "履歴統計"),
         "單次存檔": ("Archive", "保存データ"),
-        " 起": (" start", " から"),
         "回到即時": ("Back to Live", "リアルタイムへ"),
         "裝置有紀錄 {0} / {1} 天": ("{0} / {1} days recorded", "記録 {0} / {1} 日"),
         "日均寫入 {0}": ("Avg {0}/day", "日平均 {0}"),

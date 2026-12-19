@@ -50,6 +50,83 @@ struct PreferencesView: View {
     @State private var locationError: String?
     @StateObject var login = LoginItem()
 
+    @ViewBuilder private var generalControls: some View {
+        GroupBox {
+            Picker(tr("介面語言"), selection: $model.language) {
+                ForEach(AppLanguage.allCases, id: \.self) { language in
+                    Text(language.name).tag(language)
+                }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity, alignment: .leading).padding(10)
+        } label: { Label(tr("介面語言"), systemImage: "globe").font(.headline) }
+        GroupBox {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(tr("登入 Mac 時自動啟動"))
+                    Spacer()
+                    Toggle(tr("登入 Mac 時自動啟動"), isOn: Binding(
+                        get: { login.registered }, set: login.setRegistered))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                Text(tr("登入後在選單列開始監控，不會彈出詳細視窗。"))
+                    .font(.callout).foregroundStyle(.secondary)
+                if login.status == .requiresApproval {
+                    Label(tr("等待核准，登入時尚不會啟動。"), systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.orange)
+                } else if login.status == .notFound {
+                    Text(tr("系統找不到登入項目，請確認 App 的位置及簽署。"))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let failure = login.failure {
+                    Text(tr("無法更新登入項目。{0}", failure)).foregroundStyle(.red)
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                Button(tr("開啟系統的登入項目…")) { SMAppService.openSystemSettingsLoginItems() }
+                    .controlSize(.small)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+        } label: { Label(tr("啟動"), systemImage: "power").font(.headline) }
+    }
+
+    @ViewBuilder private var monitoringControls: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker(tr("取樣頻率"), selection: Binding(get: { model.detail },
+                    set: { model.configure(detail: $0, storage: model.storage) })) {
+                    Text(tr("一般 · 每 5 秒")).tag(Detail.standard)
+                    Text(tr("詳細 · 每 1 秒")).tag(Detail.detailed)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Picker(tr("儲存方式"), selection: Binding(get: { model.storage },
+                    set: { model.configure(detail: model.detail, storage: $0) })) {
+                    Text(tr("極低寫入")).tag(Storage.memory)
+                    Text(tr("平衡")).tag(Storage.balanced)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.storage == .memory
+                     ? tr("平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。")
+                     : tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。"))
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
+                if let error = model.error {
+                    Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+        } label: { Label(tr("監控與儲存"), systemImage: "internaldrive").font(.headline) }
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Picker(tr("每日預算"), selection: $model.budgetGB) {
+                        Text(tr("關閉")).tag(0)
+                        ForEach([5, 10, 20, 50, 100, 200, 500, 1000], id: \.self) { Text("\($0) GB").tag($0) }
+                    }
+                    Picker(tr("持續速率"), selection: $model.rateMB) {
+                        Text(tr("關閉")).tag(0)
+                        ForEach([1, 5, 10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB/s").tag($0) }
+                    }
+                }
+                Text(tr("今日累計達預算，或連續 30 秒達指定速率，選單列會顯示警示圖示。只計算監控期間的 disk0 寫入。"))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(8)
+        } label: { Label(tr("選單列提醒"), systemImage: "bell").font(.headline) }
+    }
+
     private var historyControls: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
@@ -101,85 +178,15 @@ struct PreferencesView: View {
                 Text(tr("監控")).tag(Tab.monitoring)
                 Text(tr("歷史紀錄")).tag(Tab.history)
             }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity)
-            if tab == .monitoring {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Picker(tr("取樣頻率"), selection: Binding(get: { model.detail },
-                            set: { model.configure(detail: $0, storage: model.storage) })) {
-                            Text(tr("一般 · 每 5 秒")).tag(Detail.standard)
-                            Text(tr("詳細 · 每 1 秒")).tag(Detail.detailed)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        Picker(tr("儲存方式"), selection: Binding(get: { model.storage },
-                            set: { model.configure(detail: model.detail, storage: $0) })) {
-                            Text(tr("極低寫入")).tag(Storage.memory)
-                            Text(tr("平衡")).tag(Storage.balanced)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        Text(model.storage == .memory
-                             ? tr("平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。")
-                             : tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。"))
-                            .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
-                        if let error = model.error {
-                            Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch tab {
+                    case .general: generalControls
+                    case .monitoring: monitoringControls
+                    case .history: historyControls
                     }
-                    .pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                } label: { Label(tr("監控與儲存"), systemImage: "internaldrive").font(.headline) }
-
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Picker(tr("每日預算"), selection: $model.budgetGB) {
-                                Text(tr("關閉")).tag(0)
-                                ForEach([5, 10, 20, 50, 100, 200, 500, 1000], id: \.self) { Text("\($0) GB").tag($0) }
-                            }
-                            Picker(tr("持續速率"), selection: $model.rateMB) {
-                                Text(tr("關閉")).tag(0)
-                                ForEach([1, 5, 10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB/s").tag($0) }
-                            }
-                        }
-                        Text(tr("今日累計達預算，或連續 30 秒達指定速率，選單列會顯示警示圖示。只計算監控期間的 disk0 寫入。"))
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }.padding(8)
-                } label: { Label(tr("選單列提醒"), systemImage: "bell").font(.headline) }
-
-            } else if tab == .history {
-                historyControls
-            } else {
-                GroupBox {
-                    Picker(tr("介面語言"), selection: $model.language) {
-                        ForEach(AppLanguage.allCases, id: \.self) { language in
-                            Text(language.name).tag(language)
-                        }
-                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                } label: { Label(tr("介面語言"), systemImage: "globe").font(.headline) }
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Text(tr("登入 Mac 時自動啟動"))
-                            Spacer()
-                            Toggle(tr("登入 Mac 時自動啟動"), isOn: Binding(
-                                get: { login.registered }, set: login.setRegistered))
-                                .labelsHidden().toggleStyle(.switch)
-                        }
-                        Text(tr("登入後在選單列開始監控，不會彈出詳細視窗。"))
-                            .font(.callout).foregroundStyle(.secondary)
-                        if login.status == .requiresApproval {
-                            Label(tr("等待核准，登入時尚不會啟動。"), systemImage: "exclamationmark.circle")
-                                .foregroundStyle(.orange)
-                        } else if login.status == .notFound {
-                            Text(tr("系統找不到登入項目，請確認 App 的位置及簽署。"))
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        if let failure = login.failure {
-                            Text(tr("無法更新登入項目。{0}", failure)).foregroundStyle(.red)
-                                .font(.callout).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Button(tr("開啟系統的登入項目…")) { SMAppService.openSystemSettingsLoginItems() }
-                            .controlSize(.small)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                } label: { Label(tr("啟動"), systemImage: "power").font(.headline) }
-
-            }
+                }.padding(.horizontal, 3).padding(.vertical, 4)
+            }.frame(height: 306).id(tab)
             HStack {
                 Button(action: model.openAbout) {
                     Label(tr("關於 DiskWhisper"), systemImage: "info.circle")

@@ -88,6 +88,7 @@ struct DashboardContent: View {
     private var tr: AppLanguage { model.language }
     @ObservedObject var model: Model
     let compact: Bool
+    @Environment(\.colorScheme) private var scheme
     @State private var selection: Int?
     @State private var showProcesses = false
     @State private var groupApps = false
@@ -140,13 +141,15 @@ struct DashboardContent: View {
                     if snapshot.failed > 0 {
                         Text(tr("已略過 {0} 個無法讀取的檔案", snapshot.failed)).foregroundStyle(.orange)
                     }
-                }.font(.callout).foregroundStyle(.secondary)
+                }.font(.callout).foregroundStyle(Color.primary.opacity(0.68))
             }
             footer
         }
         .padding(compact ? 12 : 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(scheme == .light
+                    ? Color(red: 0.947, green: 0.953, blue: 0.974)
+                    : Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
         .alert(tr("匯出失敗"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
@@ -183,7 +186,7 @@ struct DashboardContent: View {
                 if snapshot.file == nil {
                     Text("\(first.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: tr.locale))) – \(last.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: tr.locale)))")
                 } else {
-                    Text(first.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: tr.locale)) + tr(" 起"))
+                    Text(first.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: tr.locale)))
                         .help(snapshot.file?.lastPathComponent ?? "")
                 }
                 Spacer()
@@ -207,7 +210,7 @@ struct DashboardContent: View {
                 } else {
                     Text(tr("寫入程序 {0} 個", snapshot.total.writers.count))
                 }
-            }.font(.callout).foregroundStyle(.secondary)
+            }.font(.callout).foregroundStyle(Color.primary.opacity(0.68))
         }
     }
 
@@ -224,7 +227,7 @@ struct DashboardContent: View {
                     set: { model.day = $0 ? nil : Calendar.current.startOfDay(for: Date()) })) {
                     Text(tr("最近 15 分鐘")).tag(true)
                     Text(tr("按日查看")).tag(false)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
                 Button { showDrives = true } label: {
                     if compact { Image(systemName: "internaldrive") } else { Text(tr("磁碟裝置")) }
@@ -239,14 +242,14 @@ struct DashboardContent: View {
                     if let report {
                         let seconds = report.timeline.values.reduce(0) { $0 + $1.seconds }
                         Text(tr("近 15 分鐘已取樣 ") + Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
-                            .foregroundStyle(.secondary).font(.callout).monospacedDigit()
+                            .foregroundStyle(Color.primary.opacity(0.68)).font(.callout).monospacedDigit()
                     }
                 }
                 Spacer(minLength: 0)
                 if !compact {
                     Button(action: model.openSettings) {
                         Text(tr("{0} · 每 {1} 秒  /  {2}", tr(model.detail.rawValue), Int(model.detail.interval), tr(model.storage.rawValue)))
-                            .foregroundStyle(.secondary).font(.callout)
+                            .foregroundStyle(Color.primary.opacity(0.68)).font(.callout)
                     }.buttonStyle(.plain).help(tr("調整取樣頻率和儲存方式"))
                 }
             }.frame(height: 28)
@@ -262,7 +265,7 @@ struct DashboardContent: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     if compact { Image(systemName: icon).foregroundStyle(tint) }
-                    Text(title).font(.callout).foregroundStyle(.secondary)
+                    Text(title).font(.callout).foregroundStyle(Color.primary.opacity(0.68))
                         .lineLimit(1).minimumScaleFactor(0.82)
                 }
                 Text(value).font(.system(size: compact ? 21 : 23, weight: .semibold, design: .rounded))
@@ -280,18 +283,18 @@ struct DashboardContent: View {
             HStack {
                 Text(tr("寫入趨勢")).font(.headline)
                 if !compact || focused == nil {
-                    Text(data.step == 0 ? tr("每日") : data.step == 30 ? tr("每 30 秒") : data.step >= 3600 ? tr("每 {0} 小時", data.step / 3600) : tr("每 {0} 分鐘", data.step / 60)).foregroundStyle(.secondary)
+                    Text(data.step == 0 ? tr("每日") : data.step == 30 ? tr("每 30 秒") : data.step >= 3600 ? tr("每 {0} 小時", data.step / 3600) : tr("每 {0} 分鐘", data.step / 60)).foregroundStyle(Color.primary.opacity(0.68))
                 }
                 Spacer()
                 if let focused {
                     Text(tr("{0} 起  ·  {1}", focused.label(tr), bytes(amount(focused)))).monospacedDigit()
                 } else {
-                    Text(largest > 0 ? tr("最高 {0}", bytes(largest)) : tr("尚無寫入量")).foregroundStyle(.secondary)
+                    Text(largest > 0 ? tr("最高 {0}", bytes(largest)) : tr("尚無寫入量")).foregroundStyle(Color.primary.opacity(0.68))
                 }
                 Picker(tr("資料來源"), selection: $showProcesses) {
                     Text(tr("裝置")).tag(false)
                     Text(tr("程序")).tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 150).controlSize(.small)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
             }
             GeometryReader { geo in
                 ZStack {
@@ -306,7 +309,7 @@ struct DashboardContent: View {
                                     .fill(color.opacity(selection == nil || selection == slot.id ? 0.9 : 0.3))
                                     .frame(height: max(quantity == nil ? 0 : 2, height))
                             }
-                            .padding(.horizontal, data.slots.count > 48 ? 1 : 2)
+                            .padding(.horizontal, data.slots.count > 48 ? 1 : data.slots.count <= 10 ? 6 : 2)
                             .background(color.opacity(hover == slot.id || selection == slot.id ? 0.10 : 0))
                             .contentShape(Rectangle())
                             .onHover { inside in
@@ -333,7 +336,7 @@ struct DashboardContent: View {
                     Spacer()
                     Text(data.slots.last?.label(tr) ?? "")
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.caption).foregroundStyle(Color.primary.opacity(0.68))
         }.panel()
     }
 
@@ -365,17 +368,21 @@ struct DashboardContent: View {
                     Picker(tr("排行分組"), selection: $groupApps) {
                         Text(tr("程序")).tag(false)
                         Text("App").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 120)
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
                         .help(tr("依執行檔所在的最外層 App 合併。無法辨識時及舊紀錄沿用程序名稱。"))
                     if filters.active {
                         Text("\(rows.count) / \(data.writers.count) · \(bytes(rows.reduce(0) { $0 + $1.value.bytes }))")
-                            .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                            .foregroundStyle(Color.primary.opacity(0.68)).monospacedDigit().lineLimit(1)
                             .help(tr("符合條件的程序數量、全部程序數量與篩選後的寫入量總和"))
                     } else {
-                        Text("\(rows.count)").foregroundStyle(.secondary)
+                        Text("\(rows.count)").foregroundStyle(Color.primary.opacity(0.68))
                     }
                     if let picked {
-                        Button(tr("取消時段")) { selection = nil }.controlSize(.small).help(picked.label(tr))
+                        Button { selection = nil } label: {
+                            if compact || filters.active { Image(systemName: "xmark.circle") }
+                            else { Text(tr("取消時段")) }
+                        }.controlSize(.small).help(tr("取消時段") + " · " + picked.label(tr))
+                            .accessibilityLabel(tr("取消時段"))
                     }
                     Spacer(minLength: 0)
                     if compact {
@@ -426,7 +433,7 @@ struct DashboardContent: View {
             Divider()
             if rows.isEmpty {
                 Text(filters.error.map { tr($0) } ?? (data.samples == 0 ? tr("這段時間尚無取樣資料") : filters.active ? tr("沒有符合條件的程序") : tr("這段時間尚未觀察到程序寫入")))
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Color.primary.opacity(0.68)).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -484,7 +491,7 @@ struct DashboardContent: View {
             } else if let report {
                 Circle().fill(report.readable > 0 ? sea : .orange).frame(width: 7, height: 7)
                 Text(tr("可讀程序 {0} / {1}", report.readable, report.listed))
-                if !compact || (report.deviceAvailable && !report.pending) { Text(tr("·  更新於 {0}", report.timestamp.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: tr.locale)))) }
+                if !compact || (report.deviceAvailable && !report.pending && model.saved == nil) { Text(tr("·  更新於 {0}", report.timestamp.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: tr.locale)))) }
                 if !report.deviceAvailable { Text(tr("·  disk0 無法讀取")).foregroundStyle(.orange) }
                 if report.pending { Text(tr("·  等待批次存檔")) }
             } else { Text(tr("讀取中…")) }
