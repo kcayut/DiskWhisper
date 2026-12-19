@@ -1,6 +1,21 @@
 import AppKit
 import SwiftUI
 
+// Let AppKit handle tracking and accessibility. Draw a contrasting thumb even
+// when the system prefers fading overlay scrollers on a trackpad.
+private final class DashboardScroller: NSScroller {
+    override func draw(_ dirtyRect: NSRect) {
+        let track = bounds
+        NSColor.windowBackgroundColor.setFill()
+        track.fill()
+        guard isEnabled else { return }
+        let thumb = rect(for: .knob).insetBy(dx: 3, dy: 3)
+        guard !thumb.isEmpty else { return }
+        NSColor.labelColor.withAlphaComponent(0.48).setFill()
+        NSBezierPath(roundedRect: thumb, xRadius: 5, yRadius: 5).fill()
+    }
+}
+
 // Keep text and controls at their readable size. The clip view can be much smaller
 // than the SwiftUI document, and the process list retains its own vertical scroll.
 final class DashboardViewport: NSScrollView {
@@ -13,6 +28,8 @@ final class DashboardViewport: NSScrollView {
         borderType = .noBorder
         backgroundColor = .windowBackgroundColor
         scrollerStyle = .legacy
+        horizontalScroller = DashboardScroller(frame: NSRect(x: 0, y: 0, width: 100, height: 17))
+        verticalScroller = DashboardScroller(frame: NSRect(x: 0, y: 0, width: 17, height: 100))
         let dashboard = NSHostingView(rootView: Dashboard(model: model))
         dashboard.sizingOptions = []
         dashboard.frame = bounds
