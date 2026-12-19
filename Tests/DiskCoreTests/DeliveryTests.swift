@@ -41,3 +41,69 @@ final class DeliveryTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
     }
 }
+
+extension DeliveryTests {
+    func testWatchResetsOnDayChangeAndSleep() {
+        var clock = Calendar(identifier: .gregorian)
+        clock.timeZone = TimeZone(secondsFromGMT: 0)!
+        var watch = WriteWatch(budgetGB: 1, rateMB: 10)
+        var sample = Bucket()
+        sample.disk = 50_000_000
+        sample.seconds = 5
+        var loads = 0
+        for i in 1...6 {
+            watch.update(at: Date(timeIntervalSince1970: Double(i * 5)), sample: sample, calendar: clock) { _ in
+                loads += 1
+                return (750_000_000, false)
+            }
+            XCTAssertEqual(watch.status.sustained, i == 6)
+            XCTAssertEqual(watch.status.overBudget, i == 6)
+        }
+        XCTAssertEqual(loads, 1)
+        XCTAssertEqual(watch.status.today, 1_000_000_000)
+        watch.update(at: Date(timeIntervalSince1970: 1000), sample: nil, calendar: clock) { _ in
+            XCTFail(); return (nil, false)
+        }
+        XCTAssertFalse(watch.status.sustained)
+        XCTAssertTrue(watch.status.overBudget)
+        watch.update(at: Date(timeIntervalSince1970: 86400), sample: sample, calendar: clock) { range in
+            XCTAssertEqual(range.lowerBound, 86400)
+            return (50_000_000, true)
+        }
+        XCTAssertFalse(watch.status.warning)
+        XCTAssertTrue(watch.status.incomplete)
+        XCTAssertEqual(watch.status.today, sample.disk)
+    }
+
+    func testDisabledWatchNeverLoadsHistory() {
+        var watch = WriteWatch(budgetGB: 0, rateMB: 0)
+        watch.update(at: Date(), sample: nil) { _ in XCTFail(); return (nil, false) }
+        XCTAssertEqual(watch.status, WriteStatus())
+    }
+
+    func testAppGroupingAndLegacyArchive() throws {
+        XCTAssertEqual(Sampler.application("/Applications/Editor.app/Contents/Helper.app/Contents/MacOS/Agent",
+                                            fallback: "Agent"), "Editor")
+        XCTAssertEqual(Sampler.application("/usr/bin/cp", fallback: "cp"), "cp")
+        var old = Bucket()
+        old.seconds = 5
+        old.writers["Editor"] = Writer(bytes: 12, peak: 3, active: 4)
+        var new = Bucket()
+        new.seconds = 5
+        new.writers["Editor"] = Writer(bytes: 20, peak: 4, active: 5)
+        new.writers["Agent"] = Writer(bytes: 30, peak: 6, active: 5)
+        new.applications = ["Editor": Writer(bytes: 50, peak: 10, active: 5)]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = Archive(directory: root)
+        try archive.save([300: old, 600: new])
+        let data = try HistorySnapshot(file: XCTUnwrap(HistoryFile.list(in: root).first).url)
+        XCTAssertEqual(data.total.writers.count, 2)
+        XCTAssertEqual(data.total.grouped.writers.count, 1)
+        XCTAssertEqual(data.total.grouped.writers["Editor"]?.bytes, 62)
+        XCTAssertEqual(data.total.grouped.writers["Editor"]?.active, 9)
+        XCTAssertEqual(data.total.grouped.writers["Editor"]?.peak, 10)
+        new.merge(old)
+        XCTAssertEqual(new.grouped.writers["Editor"]?.bytes, 62)
+    }
+}

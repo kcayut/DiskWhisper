@@ -77,6 +77,7 @@ struct Dashboard: View {
     @ObservedObject var model: Model
     @State private var selection: Int?
     @State private var showProcesses = false
+    @State private var groupApps = false
     @State private var order = ProcessOrder()
     @State private var filters = ProcessFilters()
     @State private var showFilters = false
@@ -110,7 +111,7 @@ struct Dashboard: View {
                     .help("本程式取樣期間的寫入差值，已包含在可讀程序寫入中。")
             }
             chart(plot)
-            ranking(value, picked: picked)
+            ranking(groupApps ? value.grouped : value, picked: picked)
             if let warning = model.error ?? model.report?.warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
@@ -290,7 +291,7 @@ struct Dashboard: View {
             order.select(column)
         } label: {
             HStack(spacing: 3) {
-                Text(column.rawValue)
+                Text(groupApps && column == .name ? "App 名稱" : column.rawValue)
                 Image(systemName: selected ? (order.ascending ? "chevron.up" : "chevron.down") : "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
             }
@@ -307,7 +308,11 @@ struct Dashboard: View {
         let maxBytes = max(1, rows.map { $0.value.bytes }.max() ?? 0)
         return VStack(spacing: 9) {
             HStack(spacing: 8) {
-                Text("程序排行").font(.headline)
+                Picker("排行分組", selection: $groupApps) {
+                    Text("程序").tag(false)
+                    Text("App").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 100)
+                    .help("依執行檔所在的最外層 App 合併。無法辨識時及舊紀錄沿用程序名稱。")
                 if filters.active {
                     Text("\(rows.count) / \(data.writers.count) · \(bytes(rows.reduce(0) { $0 + $1.value.bytes }))")
                         .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
@@ -316,11 +321,11 @@ struct Dashboard: View {
                     Text("\(rows.count)").foregroundStyle(.secondary)
                 }
                 if let picked {
-                    Button("\(picked.label) 起  ×") { selection = nil }.controlSize(.small)
+                    Button("取消時段") { selection = nil }.controlSize(.small).help(picked.label)
                 }
                 Spacer(minLength: 0)
-                TextField("搜尋程序", text: $filters.query)
-                    .textFieldStyle(.roundedBorder).frame(width: 148)
+                TextField(groupApps ? "搜尋 App" : "搜尋程序", text: $filters.query)
+                    .textFieldStyle(.roundedBorder).frame(minWidth: 80, idealWidth: 135, maxWidth: 148)
                     .help("可輸入多個關鍵字，以逗號分隔。")
                 Button {
                     showFilters.toggle()

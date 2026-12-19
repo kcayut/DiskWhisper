@@ -97,12 +97,24 @@ public struct SavedHistory {
                       !own.addingReportingOverflow(bucket.monitor).overflow else { throw ReadError.invalid }
                 disk += bucket.disk ?? 0
                 own += bucket.monitor
+                let before = total
                 for value in bucket.writers.values {
                     guard (0...bucket.seconds).contains(value.active),
                           value.peak >= 0, value.peak < Double(UInt64.max),
                           value.peakTime.timeIntervalSince1970.isFinite,
                           !total.addingReportingOverflow(value.bytes).overflow else { throw ReadError.invalid }
                     total += value.bytes
+                }
+                if let apps = bucket.applications {
+                    var remaining = total - before
+                    for value in apps.values {
+                        guard (0...bucket.seconds).contains(value.active),
+                              value.peak >= 0, value.peak < Double(UInt64.max),
+                              value.peakTime.timeIntervalSince1970.isFinite,
+                              value.bytes <= remaining else { throw ReadError.invalid }
+                        remaining -= value.bytes
+                    }
+                    guard remaining == 0 else { throw ReadError.invalid }
                 }
             }
             return parts

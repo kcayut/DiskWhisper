@@ -47,3 +47,7 @@ bool dm_disk0(uint64_t *written, uint64_t *identity) {
     if (valid) *written = (uint64_t)value;
     return valid;
 }
+
+int dm_executable(int pid, char *path, int capacity) {
+    return proc_pidpath(pid, path, capacity);
+}

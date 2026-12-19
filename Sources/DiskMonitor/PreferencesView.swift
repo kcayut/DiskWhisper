@@ -104,6 +104,23 @@ struct PreferencesView: View {
                 .pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading).padding(10)
             } label: { Label("監控與儲存", systemImage: "internaldrive").font(.headline) }
 
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Picker("每日預算", selection: $model.budgetGB) {
+                            Text("關閉").tag(0)
+                            ForEach([5, 10, 20, 50, 100, 200, 500, 1000], id: \.self) { Text("\($0) GB").tag($0) }
+                        }
+                        Picker("持續速率", selection: $model.rateMB) {
+                            Text("關閉").tag(0)
+                            ForEach([1, 5, 10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB/s").tag($0) }
+                        }
+                    }
+                    Text("今日累計達預算，或連續 30 秒達指定速率，選單列會顯示警示圖示。只計算監控期間的 disk0 寫入。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(8)
+            } label: { Label("選單列提醒", systemImage: "bell").font(.headline) }
+
             HStack {
                 Text("設定會立即生效").foregroundStyle(.secondary).font(.callout)
                 Spacer()

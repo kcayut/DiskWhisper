@@ -15,6 +15,8 @@ public final class Recorder {
     private let queue = DispatchQueue(label: "DiskMonitor.sampling", qos: .utility)
     private let sampler = Sampler()
     private let history: History
+    private var watch = WriteWatch(budgetGB: 0, rateMB: 0)
+    private var onStatus: ((WriteStatus) -> Void)?
     private var previous: Snapshot?
     private var timer: DispatchSourceTimer?
     private var detail: Detail
@@ -47,10 +49,34 @@ public final class Recorder {
         source.resume()
     }
 
+    public func setWatch(budgetGB: Int, rateMB: Int, observer: @escaping (WriteStatus) -> Void) {
+        queue.async {
+            self.watch = WriteWatch(budgetGB: budgetGB, rateMB: rateMB)
+            self.onStatus = observer
+            self.evaluate(at: Date(), sample: nil, force: true)
+        }
+    }
+
+    private func evaluate(at date: Date, sample: Bucket?, force: Bool = false) {
+        guard let callback = onStatus else { return }
+        let before = watch.status
+        let archive = history
+        let stamp = Int(date.timeIntervalSince1970)
+        watch.update(at: date, sample: sample) { range in
+            let values = archive.day(range, now: stamp).values.compactMap(\.disk)
+            return (values.isEmpty ? nil : values.reduce(0, +), archive.readWarning != nil || archive.truncated)
+        }
+        let status = watch.status
+        if force || before != status { DispatchQueue.main.async { callback(status) } }
+    }
+
     private func sample() {
         let current = sampler.read()
         if let last = previous, let delta = sampler.delta(from: last, to: current, detail: detail) {
             history.add(delta, now: Int(current.time.timeIntervalSince1970))
+            evaluate(at: current.time, sample: delta)
+        } else {
+            evaluate(at: current.time, sample: nil)
         }
         previous = current
         publish()

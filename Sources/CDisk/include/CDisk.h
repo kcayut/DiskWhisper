@@ -11,3 +11,4 @@ typedef struct {
 int dm_processes(DMProcess *values, int capacity, int *listed);
 int dm_name(int pid, char *name, int capacity);
 bool dm_disk0(uint64_t *written, uint64_t *identity);
+int dm_executable(int pid, char *path, int capacity);

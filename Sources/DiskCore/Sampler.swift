@@ -41,6 +41,13 @@ public struct Bucket: Codable {
     public var disk: UInt64?
     public var monitor: UInt64 = 0
     public var writers: [String: Writer] = [:]
+    // Older archives only know process names. Never guess historical parentage.
+    var applications: [String: Writer]?
+    public var grouped: Bucket {
+        var result = self
+        result.writers = applications ?? writers
+        return result
+    }
     public var seconds: Double = 0
     public var samples = 0
     public var detailed = 0
@@ -51,6 +58,12 @@ public struct Bucket: Codable {
         seconds += other.seconds
         samples += other.samples
         detailed += other.detailed
+        if applications != nil || other.applications != nil {
+            if applications == nil { applications = writers }
+            for (name, writer) in other.applications ?? other.writers {
+                applications?[name, default: Writer()].merge(writer)
+            }
+        }
         for (name, writer) in other.writers {
             writers[name, default: Writer()].merge(writer)
         }
@@ -59,7 +72,13 @@ public struct Bucket: Codable {
 
 final class Sampler {
     private var buffer = [DMProcess](repeating: DMProcess(), count: 8192)
-    private var names: [Identity: String] = [:]
+    private var names: [Identity: (String, String)] = [:]
+    static func application(_ path: String, fallback: String) -> String {
+        for part in path.split(separator: "/") where part.hasSuffix(".app") && part.count > 4 {
+            return String(part.dropLast(4))
+        }
+        return fallback
+    }
     private let ownPID = getpid()
 
     func read() -> Snapshot {
@@ -76,12 +95,15 @@ final class Sampler {
                         diskID: found ? disk : nil, bytes: bytes)
     }
 
-    private func name(_ id: Identity) -> String {
-        if id.pid == ownPID { return "DiskWhisper" }
+    private func name(_ id: Identity) -> (String, String) {
+        if id.pid == ownPID { return ("DiskWhisper", "DiskWhisper") }
         if let cached = names[id] { return cached }
         var text = [CChar](repeating: 0, count: 256)
-        guard dm_name(id.pid, &text, 256) > 0 else { return "PID \(id.pid)" }
-        let result = String(cString: text)
+        let process = dm_name(id.pid, &text, 256) > 0 ? String(cString: text) : "PID \(id.pid)"
+        var path = [CChar](repeating: 0, count: 4096)
+        let app = dm_executable(id.pid, &path, 4096) > 0
+            ? Self.application(String(cString: path), fallback: process) : process
+        let result = (process, app)
         names[id] = result
         return result
     }
@@ -98,16 +120,20 @@ final class Sampler {
             bucket.disk = now.bytes - previous.bytes
         }
         var totals: [String: UInt64] = [:]
+        var apps: [String: UInt64] = [:]
         for (id, written) in now.processes {
             guard let last = previous.processes[id], written > last else { continue }
             let bytes = written - last
             if id.pid == ownPID { bucket.monitor = bytes }
-            totals[name(id), default: 0] += bytes
+            let (process, application) = name(id)
+            totals[process, default: 0] += bytes
+            apps[application, default: 0] += bytes
         }
-        for (name, bytes) in totals {
-            bucket.writers[name] = Writer(bytes: bytes, peak: Double(bytes) / seconds,
-                                          peakTime: now.time, active: seconds)
+        func record(_ count: UInt64) -> Writer {
+            Writer(bytes: count, peak: Double(count) / seconds, peakTime: now.time, active: seconds)
         }
+        bucket.writers = totals.mapValues(record)
+        if totals != apps { bucket.applications = apps.mapValues(record) }
         if names.count > 1024 { names.removeAll() }
         return bucket
     }

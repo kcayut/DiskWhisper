@@ -27,6 +27,9 @@ struct SaveControls: View {
 
 struct SummaryView: View {
     static let size = NSSize(width: 332, height: 354)
+    static func size(for model: Model) -> NSSize {
+        NSSize(width: size.width, height: size.height + (model.budgetGB > 0 || model.rateMB > 0 ? 26 : 0))
+    }
     @ObservedObject var model: Model
     @ObservedObject var summary: SummaryModel
     let showDetails: () -> Void
@@ -55,6 +58,19 @@ struct SummaryView: View {
                     .foregroundStyle(.secondary)
                     .help("最近一次取樣的平均寫入速率")
             }.monospacedDigit()
+            if model.budgetGB > 0 || model.rateMB > 0 {
+                HStack {
+                    if model.budgetGB > 0 {
+                        Text("今日 \(bytes(model.status.today)) / \(model.budgetGB) GB" + (model.status.incomplete ? "（部分）" : ""))
+                            .foregroundStyle(model.status.overBudget ? Color.orange : Color.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if model.rateMB > 0 {
+                        Text(model.status.sustained ? "持續高寫入" : "門檻 \(model.rateMB) MB/s")
+                            .foregroundStyle(model.status.sustained ? Color.orange : Color.secondary)
+                    }
+                }.font(.caption).lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
+            }
             sparkline(plot)
             HStack {
                 Text("寫入最多的程序").font(.subheadline.weight(.medium))
@@ -85,7 +101,7 @@ struct SummaryView: View {
             }
         }
         .padding(16)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: Self.size(for: model).height)
     }
 
     private func sparkline(_ plot: PlotData) -> some View {

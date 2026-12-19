@@ -22,6 +22,21 @@ final class Model: ObservableObject {
     @Published var saveMemoryOnExit: Bool {
         didSet { defaults.set(saveMemoryOnExit, forKey: "saveMemoryOnExit") }
     }
+    @Published var budgetGB: Int {
+        didSet { defaults.set(budgetGB, forKey: "budgetGB"); setWatch() }
+    }
+    @Published var rateMB: Int {
+        didSet { defaults.set(rateMB, forKey: "rateMB"); setWatch() }
+    }
+    @Published private(set) var status = WriteStatus()
+    var indicate: (Bool) -> Void = { _ in }
+    private func setWatch() {
+        recorder.setWatch(budgetGB: budgetGB, rateMB: rateMB) { [weak self] new in
+            guard let self else { return }
+            if self.status.warning != new.warning { self.indicate(new.warning) }
+            self.status = new
+        }
+    }
     var openSettings: () -> Void = {}
     let historyDirectory: URL
     @Published private(set) var snapshot: HistorySnapshot?
@@ -34,12 +49,15 @@ final class Model: ObservableObject {
          defaults: UserDefaults = .standard) {
         historyDirectory = directory
         self.defaults = defaults
+        budgetGB = defaults.integer(forKey: "budgetGB")
+        rateMB = defaults.integer(forKey: "rateMB")
         let detail = Detail(rawValue: defaults.string(forKey: "detail") ?? "") ?? .standard
         let storage = Storage(rawValue: defaults.string(forKey: "storage") ?? "") ?? .memory
         self.detail = detail
         self.storage = storage
         saveMemoryOnExit = defaults.object(forKey: "saveMemoryOnExit") as? Bool ?? true
         recorder = Recorder(directory: directory, detail: detail, storage: storage)
+        setWatch()
         recorder.start { [weak self] report in
             guard let self, self.visible, self.snapshot == nil, report.day == self.day else { return }
             self.report = report
@@ -124,6 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let button = item.button
         button?.image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "DiskWhisper")
         button?.toolTip = "DiskWhisper · 右鍵顯示選單"
+        model.indicate = { [weak button] warning in
+            button?.image = NSImage(systemSymbolName: warning ? "exclamationmark.triangle.fill" : "internaldrive",
+                                    accessibilityDescription: warning ? "DiskWhisper 寫入提醒" : "DiskWhisper")
+            button?.toolTip = warning ? "DiskWhisper · 已達寫入門檻，按一下查看" : "DiskWhisper · 右鍵顯示選單"
+        }
         button?.target = self
         button?.action = #selector(statusClicked)
         button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -170,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let summary = SummaryModel()
         let view = SummaryView(model: model, summary: summary) { [weak self] in self?.show() }
         popover.contentViewController = NSHostingController(rootView: view)
-        popover.contentSize = SummaryView.size
+        popover.contentSize = SummaryView.size(for: model)
         // A hidden/overflowing menu bar can report a zero-height status window.
         // Reopening the app should still give the user a way to reach the panel.
         let anchor: NSView
