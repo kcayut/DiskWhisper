@@ -122,7 +122,9 @@ struct PreferencesView: View {
             } label: { Label("選單列提醒", systemImage: "bell").font(.headline) }
 
             HStack {
-                Text("設定會立即生效").foregroundStyle(.secondary).font(.callout)
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+                let channel = Bundle.main.object(forInfoDictionaryKey: "DWChannel") as? String ?? ""
+                Text("DiskWhisper \(version) \(channel) · 設定立即生效").foregroundStyle(.secondary).font(.callout)
                 Spacer()
                 Button("完成") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.defaultAction)
             }

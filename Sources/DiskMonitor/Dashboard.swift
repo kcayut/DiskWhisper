@@ -390,7 +390,7 @@ struct Dashboard: View {
                                     .lineLimit(1).minimumScaleFactor(0.75)
                                     .help(writer.peakTime.formatted(date: .numeric, time: .standard))
                                     .frame(width: 100, alignment: .trailing)
-                                Text((writer.active / data.seconds).formatted(.percent.precision(.fractionLength(0))))
+                                Text((data.seconds > 0 ? min(1, writer.active / data.seconds) : 0).formatted(.percent.precision(.fractionLength(0))))
                                     .frame(width: 76, alignment: .trailing)
                             }.monospacedDigit().frame(height: 32)
                             .contentShape(Rectangle())

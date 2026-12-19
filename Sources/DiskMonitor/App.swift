@@ -6,6 +6,12 @@ import DiskCore
 enum App {
     static func main() {
         let application = NSApplication.shared
+        if let id = Bundle.main.bundleIdentifier,
+           let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .first(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) {
+            running.activate(options: [])
+            return
+        }
         let delegate = AppDelegate()
         application.delegate = delegate
         application.setActivationPolicy(.accessory)
@@ -154,6 +160,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.behavior = .transient
         popover.delegate = self
         popover.animates = false
+
+        if Bundle.main.bundleIdentifier == "local.smallmac.DiskUsageMonitor",
+           !UserDefaults.standard.bool(forKey: "didIntroduceDiskWhisper"),
+           UserDefaults.standard.object(forKey: "storage") == nil {
+            UserDefaults.standard.set(true, forKey: "didIntroduceDiskWhisper")
+            DispatchQueue.main.async { [weak self] in self?.showSummary() }
+        }
     }
 
     private func createWindow() {

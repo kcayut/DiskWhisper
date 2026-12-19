@@ -173,3 +173,27 @@ extension DeliveryTests {
         XCTAssertTrue(FileActivity.snapshot([Identity(pid: getpid(), start: 0)]).isEmpty)
     }
 }
+
+import SwiftUI
+extension DeliveryTests {
+    @MainActor func testOptInSummaryAndDeviceLayout() throws {
+        _ = NSApplication.shared
+        let id = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        defer { defaults.removePersistentDomain(forName: id) }
+        let model = Model(directory: root, defaults: defaults)
+        XCTAssertEqual(SummaryView.size(for: model), SummaryView.size)
+        model.budgetGB = 1000
+        model.rateMB = 500
+        let summary = NSHostingView(rootView: SummaryView(model: model, summary: SummaryModel(), showDetails: {}))
+        XCTAssertEqual(summary.fittingSize, SummaryView.size(for: model))
+        let drive = NSHostingView(rootView: DrivesView())
+        XCTAssertEqual(drive.fittingSize.width, 460)
+        XCTAssertLessThan(drive.fittingSize.height, 500)
+        let inspect = NSHostingView(rootView: FileActivityView(process: "Example"))
+        XCTAssertEqual(inspect.fittingSize.width, 550)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        XCTAssertEqual(defaults.integer(forKey: "rateMB"), 500)
+    }
+}

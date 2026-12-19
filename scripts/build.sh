@@ -4,14 +4,44 @@ cd "$(dirname "$0")/.."
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
-swift build -c release
-bin="$(swift build -c release --show-bin-path)"
+args=(-c release)
+sign=(--sign -)
+case "${1:-local}" in
+    local) ;;
+    candidate|distribution)
+        args+=(--scratch-path .build/universal --arch arm64 --arch x86_64)
+        if [[ "$1" == distribution ]]; then
+            [[ "${SIGNING_IDENTITY:-}" == "Developer ID Application: "* ]] || {
+                echo "缺少 Developer ID Application 簽署身分。" >&2
+                exit 2
+            }
+            sign=(--timestamp --sign "$SIGNING_IDENTITY")
+        fi
+        ;;
+    *) echo "請選擇 local、candidate 或 distribution。" >&2; exit 2 ;;
+esac
+swift build "${args[@]}"
+bin="$(swift build "${args[@]}" --show-bin-path)"
 app="$PWD/dist/DiskWhisper.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build/DiskMonitor.iconset
-swift scripts/icon.swift .build/DiskMonitor.iconset
-iconutil -c icns .build/DiskMonitor.iconset -o "$app/Contents/Resources/DiskMonitor.icns"
-cp Info.plist "$app/Contents/"
-install -m 755 "$bin/DiskMonitor" "$app/Contents/MacOS/DiskMonitor"
-codesign --force --options runtime --sign - "$app"
-codesign --verify --strict "$app"
+stage="$(mktemp -d "$PWD/.build/bundle.XXXXXXXX")"
+bundle="$stage/DiskWhisper.app"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$stage/DiskMonitor.iconset" dist
+swift scripts/icon.swift "$stage/DiskMonitor.iconset"
+iconutil -c icns "$stage/DiskMonitor.iconset" -o "$bundle/Contents/Resources/DiskMonitor.icns"
+cp Info.plist "$bundle/Contents/"
+if [[ "${1:-local}" == distribution ]]; then
+    plutil -remove DWChannel "$bundle/Contents/Info.plist"
+fi
+plutil -lint "$bundle/Contents/Info.plist"
+install -m 755 "$bin/DiskMonitor" "$bundle/Contents/MacOS/DiskMonitor"
+codesign --force --options runtime "${sign[@]}" "$bundle"
+codesign --verify --strict --all-architectures "$bundle"
+if [[ -e "$app" ]]; then
+    if ps -ax -o comm= | grep -Fx "$app/Contents/MacOS/DiskMonitor" >/dev/null; then
+        echo "請先正常結束 dist 內的 DiskWhisper。" >&2
+        exit 1
+    fi
+    mv "$app" "$stage/previous.app"
+fi
+mv "$bundle" "$app"
 printf '%s\n' "$app"

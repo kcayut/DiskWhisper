@@ -110,7 +110,7 @@ final class HistorySnapshotTests: XCTestCase {
     }
 
     func testExistingArchiveIfProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["DISK_MONITOR_TEST_ARCHIVE"] else { return }
+        guard let path = ProcessInfo.processInfo.environment["DISK_MONITOR_TEST_ARCHIVE"] else { throw XCTSkip("未指定舊版存檔") }
         let url = URL(fileURLWithPath: path)
         let loaded = try HistorySnapshot(file: url)
         print("actual archive: \(loaded.total.samples) samples, \(loaded.values.count) intervals")
