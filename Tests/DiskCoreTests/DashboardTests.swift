@@ -61,10 +61,11 @@ extension DashboardTests {
         XCTAssertNil(model.error)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 1)
         model.saveMemoryOnExit = false
-        try model.finish()
+        XCTAssertFalse(try model.finish { .cancel })
+        XCTAssertTrue(try model.finish { .discard })
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 1)
         model.saveMemoryOnExit = true
-        try model.finish()
+        XCTAssertTrue(try model.finish { XCTFail("automatic save should not prompt"); return .cancel })
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 2)
     }
 }

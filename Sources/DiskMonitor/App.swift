@@ -58,7 +58,9 @@ final class Model: ObservableObject {
         }
     }
     var openSettings: () -> Void = {}
-    let historyDirectory: URL
+    let defaultDirectory: URL
+    @Published private(set) var historyDirectory: URL
+    var customDirectory: Bool { historyDirectory.path != defaultDirectory.path }
     @Published private(set) var snapshot: HistorySnapshot?
     @Published var day: Date? { didSet { snapshot = nil; refresh() } }
     @Published var visible = false { didSet { refresh() } }
@@ -68,7 +70,10 @@ final class Model: ObservableObject {
     init(directory: URL = URL.applicationSupportDirectory.appending(path: "DiskUsageMonitor/History"),
          defaults: UserDefaults = .standard) {
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .zh
-        historyDirectory = directory
+        defaultDirectory = directory
+        let custom = defaults.string(forKey: "historyDirectory")
+        let location = custom.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? directory
+        historyDirectory = location
         self.defaults = defaults
         budgetGB = defaults.integer(forKey: "budgetGB")
         rateMB = defaults.integer(forKey: "rateMB")
@@ -77,12 +82,31 @@ final class Model: ObservableObject {
         self.detail = detail
         self.storage = storage
         saveMemoryOnExit = defaults.object(forKey: "saveMemoryOnExit") as? Bool ?? true
-        recorder = Recorder(directory: directory, detail: detail, storage: storage)
+        recorder = Recorder(directory: location, detail: detail, storage: storage, createIfMissing: custom == nil)
         setWatch()
         recorder.start { [weak self] report in
             guard let self, self.visible, self.snapshot == nil, report.day == self.day else { return }
             self.report = report
         }
+    }
+
+    func setHistoryDirectory(_ url: URL?) throws {
+        let location = url?.standardizedFileURL ?? defaultDirectory
+        let useDefault = location.path == defaultDirectory.path
+        if !useDefault {
+            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isReadableKey, .isWritableKey]
+            let values = try location.resourceValues(forKeys: keys)
+            guard location.isFileURL, values.isDirectory == true, values.isReadable == true,
+                  values.isWritable == true else { throw CocoaError(.fileWriteNoPermission) }
+        }
+        recorder.switchDirectory(to: location, createIfMissing: useDefault)
+        if useDefault { defaults.removeObject(forKey: "historyDirectory") }
+        else { defaults.set(location.path, forKey: "historyDirectory") }
+        historyDirectory = location
+        lastSave = nil
+        failure = nil
+        snapshot = nil
+        refresh()
     }
 
     func configure(detail: Detail, storage: Storage) {
@@ -145,7 +169,14 @@ final class Model: ObservableObject {
         }
     }
 
-    func finish() throws { try recorder.flush(includeMemory: saveMemoryOnExit) }
+    enum ExitChoice { case save, cancel, discard }
+
+    func finish(confirm: () -> ExitChoice) throws -> Bool {
+        let choice = saveMemoryOnExit ? .save : confirm()
+        guard choice != .cancel else { return false }
+        try recorder.flush(includeMemory: choice == .save)
+        return true
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
@@ -329,8 +360,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         do {
-            try model.finish()
-            return .terminateNow
+            let finished = try model.finish {
+                popover.close()
+                sender.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = tr("結束前要儲存記憶體紀錄嗎？")
+                alert.informativeText = tr("不儲存會捨棄極低寫入模式的未存紀錄。平衡模式的待存紀錄仍會儲存。")
+                alert.addButton(withTitle: tr("儲存並結束"))
+                alert.addButton(withTitle: tr("取消")).keyEquivalent = "\u{1b}"
+                alert.addButton(withTitle: tr("不儲存並結束")).hasDestructiveAction = true
+                switch alert.runModal() {
+                case .alertFirstButtonReturn: return .save
+                case .alertThirdButtonReturn: return .discard
+                default: return .cancel
+                }
+            }
+            return finished ? .terminateNow : .terminateCancel
         } catch {
             let alert = NSAlert()
             alert.messageText = tr("尚有未儲存的寫入紀錄")

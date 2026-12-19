@@ -29,9 +29,9 @@ public final class Recorder {
     private var receive: ((Report) -> Void)?
     private var now: Int { Int(Date().timeIntervalSince1970) }
 
-    public init(directory: URL, detail: Detail, storage: Storage) {
+    public init(directory: URL, detail: Detail, storage: Storage, createIfMissing: Bool = true) {
         self.detail = detail
-        history = History(storage: storage, archive: Archive(directory: directory),
+        history = History(storage: storage, archive: Archive(directory: directory, createIfMissing: createIfMissing),
                           now: Int(Date().timeIntervalSince1970))
     }
 
@@ -141,6 +141,15 @@ public final class Recorder {
             self.detail = detail
             previous = sampler.read()
             schedule()
+            publish()
+        }
+    }
+
+    public func switchDirectory(to directory: URL, createIfMissing: Bool) {
+        queue.sync {
+            history.switchArchive(to: Archive(directory: directory, createIfMissing: createIfMissing))
+            watch = WriteWatch(budgetGB: watch.budgetGB, rateMB: watch.rateMB)
+            evaluate(at: Date(), sample: nil, force: true)
             publish()
         }
     }

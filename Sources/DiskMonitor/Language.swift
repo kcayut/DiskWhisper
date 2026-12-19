@@ -224,7 +224,17 @@ enum AppLanguage: String, CaseIterable {
         "儲存方式": ("Storage", "保存方法"),
         "平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。": ("Keep up to 24 hours of summaries in memory. Click Save Now at any time.", "最大24時間の概要をメモリに保持します。「今すぐ保存」でいつでも保存できます。"),
         "每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。": ("Save every 30 minutes, on leaving Balanced mode and on normal quit.", "30分ごとに自動保存します。モード変更時と通常終了時にも保存します。"),
-        "未手動儲存的記憶體紀錄會在結束時消失。": ("Unsaved records in memory will be lost on quit.", "未保存の記録は終了時に失われます。"),
+        "歷史紀錄": ("History", "履歴"),
+        "選擇資料夾…": ("Choose Folder…", "フォルダを選択…"),
+        "歷史紀錄存放位置": ("History folder", "履歴の保存先"),
+        "恢復預設": ("Restore Default", "初期設定に戻す"),
+        "無法使用此資料夾": ("Cannot use this folder", "このフォルダは使用できません"),
+        "新存檔與統計使用此資料夾，舊檔不會搬移。請選專用資料夾，超過 90 天的歷史批次會自動清理。": ("New saves and statistics use this folder. Existing files stay in place. Choose a dedicated folder. Archives older than 90 days are cleaned up automatically.", "新しい保存先と集計対象です。既存ファイルは移動しません。90日を超えた履歴は自動削除されるため、専用フォルダを選択してください。"),
+        "關閉後，每次正常結束前都會詢問是否儲存。": ("Ask whether to save each time you quit.", "終了するたびに保存するか確認します。"),
+        "結束前要儲存記憶體紀錄嗎？": ("Save in-memory history before quitting?", "終了前にメモリ内の記録を保存しますか？"),
+        "不儲存會捨棄極低寫入模式的未存紀錄。平衡模式的待存紀錄仍會儲存。": ("Quitting without saving discards unsaved low-write history. Pending Balanced records will still be saved.", "保存しない場合、書き込み最小モードの未保存の記録は破棄されます。バランスモードの記録は保存されます。"),
+        "儲存並結束": ("Save and Quit", "保存して終了"),
+        "不儲存並結束": ("Quit Without Saving", "保存せずに終了"),
         "監控與儲存": ("Monitoring & storage", "計測と保存"),
         "每日預算": ("Daily budget", "日次上限"),
         "關閉": ("Off", "オフ"),
@@ -280,7 +290,7 @@ enum AppLanguage: String, CaseIterable {
         "版本": ("Version", "バージョン"),
         "一般設定": ("General", "一般"),
         "監控": ("Monitoring", "モニタリング"),
-        "歷史紀錄只存在本機": ("History stays on this Mac", "履歴はこの Mac にのみ保存"),
+        "歷史紀錄由你保管": ("You control where history is stored", "履歴の保存先を選択できます"),
     ]
 }
 

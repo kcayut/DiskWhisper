@@ -5,12 +5,16 @@ typealias Timeline = [Int: Bucket]
 
 struct Archive {
     let directory: URL
+    var createIfMissing = true
     static let retention = 90 * 86400
 
     func save(_ pending: Timeline) throws {
         guard let end = pending.keys.max(), let start = pending.keys.min() else { return }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        // Never recreate a disconnected custom volume as a directory on the system drive.
+        if createIfMissing {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
         let destination = directory.appendingPathComponent("\(end)-\(start)-\(UUID()).dwm")
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -45,7 +49,7 @@ struct Archive {
 }
 
 final class History {
-    let archive: Archive
+    private(set) var archive: Archive
     private(set) var storage: Storage
     private let core: OpaquePointer
     var hasPending: Bool { dw_history_pending(core) }
@@ -63,6 +67,16 @@ final class History {
     }
 
     deinit { dw_history_free(core) }
+
+    func switchArchive(to newArchive: Archive) {
+        // Retain both Rust queues. Only on-disk data belongs to a specific directory.
+        archive = newArchive
+        cachedRange = nil
+        cached = [:]
+        readWarning = nil
+        warning = nil
+        nextCleanup = 0
+    }
 
     func change(to mode: Storage, now: Int) throws {
         guard mode != storage else { return }

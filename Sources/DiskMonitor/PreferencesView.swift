@@ -45,16 +45,63 @@ final class LoginItem: ObservableObject {
 struct PreferencesView: View {
     private var tr: AppLanguage { model.language }
     @ObservedObject var model: Model
-    @State var monitoring = false
+    enum Tab { case general, monitoring, history }
+    @State var tab = Tab.general
+    @State private var locationError: String?
     @StateObject var login = LoginItem()
+
+    private var historyControls: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "folder.fill").foregroundStyle(.blue)
+                    Text((model.historyDirectory.path as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                        .help(model.historyDirectory.path)
+                }
+                HStack {
+                    Button(tr("選擇資料夾…")) {
+                        let panel = NSOpenPanel()
+                        panel.title = tr("歷史紀錄存放位置")
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.canCreateDirectories = true
+                        panel.allowsMultipleSelection = false
+                        panel.directoryURL = model.historyDirectory
+                        if panel.runModal() == .OK, let url = panel.url { setLocation(url) }
+                    }
+                    Button(tr("恢復預設")) { setLocation(nil) }.disabled(!model.customDirectory)
+                    Spacer()
+                }
+                Text(tr("新存檔與統計使用此資料夾，舊檔不會搬移。請選專用資料夾，超過 90 天的歷史批次會自動清理。"))
+                    .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundStyle(.secondary)
+                Divider()
+                Toggle(tr("結束時儲存記憶體紀錄"), isOn: $model.saveMemoryOnExit)
+                Text(model.saveMemoryOnExit
+                     ? tr("正常結束時一併儲存極低寫入模式的紀錄。平衡模式的待存資料一律會保存。")
+                     : tr("關閉後，每次正常結束前都會詢問是否儲存。"))
+                    .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundStyle(.secondary)
+            }.padding(10)
+        } label: { Label(tr("歷史紀錄存放位置"), systemImage: "folder").font(.headline) }
+        .alert(tr("無法使用此資料夾"), isPresented: Binding(get: { locationError != nil },
+            set: { if !$0 { locationError = nil } })) {
+            Button(tr("好")) { locationError = nil }
+        } message: { Text(locationError ?? "") }
+    }
+
+    private func setLocation(_ url: URL?) {
+        do { try model.setHistoryDirectory(url) }
+        catch { locationError = error.localizedDescription }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker(tr("設定"), selection: $monitoring) {
-                Text(tr("一般設定")).tag(false)
-                Text(tr("監控")).tag(true)
+            Picker(tr("設定"), selection: $tab) {
+                Text(tr("一般設定")).tag(Tab.general)
+                Text(tr("監控")).tag(Tab.monitoring)
+                Text(tr("歷史紀錄")).tag(Tab.history)
             }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity)
-            if monitoring {
+            if tab == .monitoring {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         Picker(tr("取樣頻率"), selection: Binding(get: { model.detail },
@@ -71,13 +118,6 @@ struct PreferencesView: View {
                              ? tr("平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。")
                              : tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。"))
                             .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
-                        Divider()
-                        Toggle(tr("結束時儲存記憶體紀錄"), isOn: $model.saveMemoryOnExit)
-                            .help(tr("正常結束時一併儲存極低寫入模式的紀錄。平衡模式的待存資料一律會保存。"))
-                        if !model.saveMemoryOnExit {
-                            Text(tr("未手動儲存的記憶體紀錄會在結束時消失。"))
-                                .font(.callout).foregroundStyle(.orange)
-                        }
                         if let error = model.error {
                             Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
@@ -102,6 +142,8 @@ struct PreferencesView: View {
                     }.padding(8)
                 } label: { Label(tr("選單列提醒"), systemImage: "bell").font(.headline) }
 
+            } else if tab == .history {
+                historyControls
             } else {
                 GroupBox {
                     Picker(tr("介面語言"), selection: $model.language) {

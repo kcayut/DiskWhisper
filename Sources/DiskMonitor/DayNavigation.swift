@@ -161,7 +161,7 @@ struct CalendarButton: View {
                 open = false
                 choose(date)
             }
-            .task {
+            .task(id: model.historyDirectory) {
                 let dates = await model.recordedDates()
                 if !Task.isCancelled { recorded = dates }
             }

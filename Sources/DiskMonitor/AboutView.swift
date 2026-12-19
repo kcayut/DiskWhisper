@@ -33,7 +33,7 @@ struct AboutView: View {
             }
             Text(tr("在選單列觀察 Mac 的磁碟寫入，找出寫入最多的 App 與程序。"))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Label(tr("歷史紀錄只存在本機"), systemImage: "lock.shield").font(.callout).foregroundStyle(sea)
+            Label(tr("歷史紀錄由你保管"), systemImage: "lock.shield").font(.callout).foregroundStyle(sea)
             Divider()
             Text(tr("支持開發")).font(.headline)
             LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 10) {

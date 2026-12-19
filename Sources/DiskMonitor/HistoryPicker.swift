@@ -106,7 +106,9 @@ struct HistoryPicker: View {
         }
         .padding(20).frame(width: 492)
         .disabled(busy).interactiveDismissDisabled(busy)
-        .task(id: mode) {
+        .task(id: mode.rawValue + model.historyDirectory.path) {
+            files = []
+            selection = nil
             message = nil
             guard mode == .file else { return }
             let directory = model.historyDirectory
@@ -143,6 +145,7 @@ struct HistoryPicker: View {
                     if let file { return try HistorySnapshot(file: file) }
                     return try HistorySnapshot(directory: directory, from: from, through: through)
                 }.value
+                guard directory == model.historyDirectory else { return }
                 model.display(snapshot)
                 dismiss()
             } catch { message = error.localizedDescription }
