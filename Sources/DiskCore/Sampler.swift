@@ -95,7 +95,7 @@ final class Sampler {
                         diskID: found ? disk : nil, bytes: bytes)
     }
 
-    private func name(_ id: Identity) -> (String, String) {
+    func name(_ id: Identity) -> (String, String) {
         if id.pid == ownPID { return ("DiskWhisper", "DiskWhisper") }
         if let cached = names[id] { return cached }
         var text = [CChar](repeating: 0, count: 256)

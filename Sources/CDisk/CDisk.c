@@ -87,3 +87,40 @@ int dm_drives(DMDrive *drives, int capacity) {
     IOObjectRelease(iterator);
     return count;
 }
+
+#include <sys/stat.h>
+#include <sys/fcntl.h>
+#include <unistd.h>
+#include <string.h>
+
+static bool dm_owned(int pid, uint64_t start) {
+    struct proc_bsdinfo owner;
+    struct rusage_info_v2 info = {0};
+    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &owner, sizeof owner) == sizeof owner
+        && owner.pbi_uid == getuid()
+        && proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&info) == 0
+        && info.ri_proc_start_abstime == start;
+}
+
+// User-triggered metadata snapshot only. Never open files or read their contents.
+int dm_writable(int pid, uint64_t start, DMFile *out, int capacity) {
+    if (!dm_owned(pid, start)) return 0;
+    struct proc_fdinfo fds[2048];
+    int length = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, sizeof fds);
+    int count = 0;
+    for (int i = 0; i < length / (int)sizeof(*fds) && count < capacity; i++) {
+        if (fds[i].proc_fdtype != PROX_FDTYPE_VNODE) continue;
+        struct vnode_fdinfowithpath item = {0};
+        if (proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDVNODEPATHINFO, &item, sizeof item) != sizeof item
+            || !(item.pfi.fi_openflags & FWRITE) || !item.pvip.vip_path[0]) continue;
+        const struct vinfo_stat *stats = &item.pvip.vip_vi.vi_stat;
+        if (!S_ISREG(stats->vst_mode)) continue;
+        memcpy(out[count].path, item.pvip.vip_path, sizeof out[count].path);
+        out[count].path[sizeof out[count].path - 1] = 0;
+        out[count].modified = stats->vst_mtime;
+        out[count].nanos = stats->vst_mtimensec;
+        out[count].size = stats->vst_size;
+        count++;
+    }
+    return dm_owned(pid, start) ? count : 0;
+}

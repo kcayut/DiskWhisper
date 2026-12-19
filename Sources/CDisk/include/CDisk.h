@@ -19,3 +19,11 @@ typedef struct {
     uint64_t written;
 } DMDrive;
 int dm_drives(DMDrive *drives, int capacity);
+
+typedef struct {
+    char path[1024];
+    int64_t modified;
+    int64_t nanos;
+    int64_t size;
+} DMFile;
+int dm_writable(int pid, uint64_t start, DMFile *out, int capacity);

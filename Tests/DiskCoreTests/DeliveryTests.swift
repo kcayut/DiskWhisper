@@ -151,3 +151,25 @@ extension DeliveryTests {
         XCTAssertEqual(text.components(separatedBy: "—    監控").count - 1, 6)
     }
 }
+
+extension DeliveryTests {
+    func testOnDemandLookupOnlyIncludesWritableOpenFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let a = directory.appendingPathComponent("寫入測試")
+        let b = directory.appendingPathComponent("讀取測試")
+        try Data().write(to: a)
+        try Data().write(to: b)
+        let output = try FileHandle(forWritingTo: a)
+        let input = try FileHandle(forReadingFrom: b)
+        defer { try? output.close(); try? input.close() }
+        let target = try XCTUnwrap(Sampler().read().processes.keys.first { $0.pid == getpid() })
+        let first = FileActivity.snapshot([target])
+        let key = try XCTUnwrap(first.keys.first { $0.hasSuffix("/寫入測試") })
+        XCTAssertFalse(first.keys.contains { $0.hasSuffix("/讀取測試") })
+        try output.write(contentsOf: Data([1, 2, 3]))
+        XCTAssertNotEqual(first[key], FileActivity.snapshot([target])[key])
+        XCTAssertTrue(FileActivity.snapshot([Identity(pid: getpid(), start: 0)]).isEmpty)
+    }
+}

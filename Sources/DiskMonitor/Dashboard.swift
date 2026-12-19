@@ -81,6 +81,7 @@ struct Dashboard: View {
     @State private var order = ProcessOrder()
     @State private var filters = ProcessFilters()
     @State private var showFilters = false
+    @State private var query: FileQuery?
     @State private var showDrives = false
     @State private var showWeek = false
     @State private var historyMode: HistoryMode?
@@ -140,6 +141,7 @@ struct Dashboard: View {
         .alert("匯出失敗", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("好") { exportError = nil }
         } message: { Text(exportError ?? "") }
+        .sheet(item: $query) { FileActivityView(process: $0.id) }
         .sheet(isPresented: $showDrives) { DrivesView() }
         .sheet(isPresented: $showWeek) {
             if let snapshot = model.snapshot { WeeklyReport(snapshot: snapshot) }
@@ -391,6 +393,16 @@ struct Dashboard: View {
                                 Text((writer.active / data.seconds).formatted(.percent.precision(.fractionLength(0))))
                                     .frame(width: 76, alignment: .trailing)
                             }.monospacedDigit().frame(height: 32)
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                if model.snapshot == nil && live && !groupApps {
+                                    Button("查看目前可寫入的檔案…") { query = FileQuery(id: name) }
+                                }
+                                Button("複製名稱") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(name, forType: .string)
+                                }
+                            }
                         }
                     }
                 }.frame(minHeight: 40, idealHeight: 100, maxHeight: .infinity)
