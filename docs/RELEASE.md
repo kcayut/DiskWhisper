@@ -2,7 +2,7 @@
 
 ## 內部候選版
 
-使用有桌面工作階段及完整 Xcode 的 Mac，在專案根目錄執行
+使用有桌面工作階段、完整 Xcode 和 Rust 的 Mac。首次建置通用版本前以 rustup target add aarch64-apple-darwin x86_64-apple-darwin 安裝兩個目標。在專案根目錄執行
 
 ```sh
 ./scripts/package.sh candidate

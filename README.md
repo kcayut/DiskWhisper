@@ -14,7 +14,7 @@
 ./scripts/build.sh && open "dist/DiskWhisper.app"
 ```
 
-需要 Swift 5.9 以上及 macOS SDK，建議安裝 Xcode。建置腳本只為本機 App 簽署，不會更改全域 Xcode 設定、安裝登入項目或發佈檔案。重新建置前，請先從監視器選單正常結束舊版。
+需要完整 Xcode 和 Rust 1.82 以上（含 Cargo、rustfmt 和 Clippy）。腳本先離線建置 Rust 靜態函式庫，再交給 SwiftPM 連結。執行 App 時不需要安裝 Rust。建置腳本只為本機 App 簽署，不會更改全域 Xcode 設定、安裝登入項目或發佈檔案。重新建置前，請先從監視器選單正常結束舊版。
 
 首次安裝後看選單列的磁碟圖示。左鍵打開摘要，右鍵開啟設定或結束。升級時請先正常結束舊版，避免同時執行兩份監視器。若需要登入啟動，先把 App 放到固定位置，再從設定啟用。
 
@@ -115,7 +115,7 @@
 有完整 Xcode 時執行
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+./scripts/test.sh
 ```
 
 測試使用暫存目錄驗證四種組合、記憶體資料隔離、持久化、過期清除、檔案損壞與存檔失敗。另包含本機 disk0、背景取樣與 SwiftUI 版面測試。版面測試需在有桌面工作階段的 Mac 上執行。

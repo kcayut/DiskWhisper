@@ -1,3 +1,4 @@
+import CDisk
 import Foundation
 
 public struct WriteStatus: Equatable {
@@ -13,7 +14,7 @@ struct WriteWatch {
     let budgetGB: Int
     let rateMB: Int
     private var period: DateInterval?
-    private var highSeconds = 0.0
+    private var state = DWWatch()
     private(set) var status = WriteStatus()
 
     init(budgetGB: Int, rateMB: Int) {
@@ -24,22 +25,17 @@ struct WriteWatch {
     // Called after the sample enters History. Reload only on activation or a new local day.
     mutating func update(at date: Date, sample: Bucket?, calendar: Calendar = .current,
                          load: (Range<Int>) -> (UInt64?, Bool)) {
-        if budgetGB > 0, let day = calendar.dateInterval(of: .day, for: date) {
-            if period != day {
-                let range = Int(day.start.timeIntervalSince1970)..<Int(day.end.timeIntervalSince1970)
-                (status.today, status.incomplete) = load(range)
-                period = day
-            } else if let count = sample?.disk {
-                status.today = (status.today ?? 0) + count
-            }
-            status.overBudget = (status.today ?? 0) >= UInt64(budgetGB) * 1_000_000_000
+        var baseline: (UInt64?, Bool)?
+        if budgetGB > 0, let day = calendar.dateInterval(of: .day, for: date), period != day {
+            baseline = load(Int(day.start.timeIntervalSince1970)..<Int(day.end.timeIntervalSince1970))
+            period = day
         }
-        if rateMB > 0, let sample, let disk = sample.disk, sample.seconds > 0,
-           Double(disk) / sample.seconds >= Double(rateMB) * 1_000_000 {
-            highSeconds += sample.seconds
-        } else {
-            highSeconds = 0
-        }
-        status.sustained = highSeconds >= 30
+        state = dw_watch_step(state, UInt32(budgetGB), UInt32(rateMB), sample?.seconds ?? 0,
+                              sample?.disk ?? 0, sample?.disk != nil, baseline != nil,
+                              baseline?.0 ?? 0, baseline?.0 != nil, baseline?.1 ?? false)
+        status.today = state.known ? state.today : nil
+        status.overBudget = state.over_budget
+        status.sustained = state.sustained
+        status.incomplete = state.incomplete
     }
 }

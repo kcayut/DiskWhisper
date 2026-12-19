@@ -5,10 +5,12 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 args=(-c release)
+platform=host
 sign=(--sign -)
 case "${1:-local}" in
     local) ;;
     candidate|distribution)
+        platform=universal
         args+=(--scratch-path .build/universal --arch arm64 --arch x86_64)
         if [[ "$1" == distribution ]]; then
             [[ "${SIGNING_IDENTITY:-}" == "Developer ID Application: "* ]] || {
@@ -20,6 +22,8 @@ case "${1:-local}" in
         ;;
     *) echo "請選擇 local、candidate 或 distribution。" >&2; exit 2 ;;
 esac
+library="$(./scripts/rust.sh "$platform")"
+args+=(-Xlinker "$library")
 swift build "${args[@]}"
 bin="$(swift build "${args[@]}" --show-bin-path)"
 app="$PWD/dist/DiskWhisper.app"

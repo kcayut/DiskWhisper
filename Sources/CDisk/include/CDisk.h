@@ -27,3 +27,4 @@ typedef struct {
     int64_t size;
 } DMFile;
 int dm_writable(int pid, uint64_t start, DMFile *out, int capacity);
+#include "DiskWhisper.h"

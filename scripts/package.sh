@@ -23,7 +23,7 @@ case "$mode" in
         ;;
     *) echo "請選擇 candidate 或 distribution。" >&2; exit 2 ;;
 esac
-swift test
+./scripts/test.sh
 ./scripts/build.sh "$mode"
 app="$PWD/dist/DiskWhisper.app"
 work="$(mktemp -d "$PWD/.build/verify.XXXXXXXX")"
