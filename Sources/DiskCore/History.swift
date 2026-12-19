@@ -15,10 +15,8 @@ struct Archive {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let encoded = try encoder.encode(pending)
-        guard encoded.count <= SavedHistory.maxDecoded else { throw SavedHistory.ReadError.tooLarge }
-        let data = try (encoded as NSData).compressed(using: .lzfse)
-        guard data.length <= SavedHistory.maxEncoded else { throw SavedHistory.ReadError.tooLarge }
-        try (data as Data).write(to: destination, options: .atomic)
+        let data = try RustArchive.transform(encoded, encode: true)
+        try data.write(to: destination, options: .atomic)
     }
 
     func prune(now: Int) throws {
@@ -30,24 +28,19 @@ struct Archive {
     }
 
     func load(range: Range<Int>) throws -> (Timeline, Int) {
-        var result: Timeline = [:]
         var failed = 0
-        var sum = Bucket()
-        var written: UInt64 = 0
+        let report = RustReport()
         for file in try HistoryFile.list(in: directory) {
             guard let span = file.interval, Int(span.end.timeIntervalSince1970) > range.lowerBound,
                   Int(span.start.timeIntervalSince1970) < range.upperBound else { continue }
             do {
                 let part = try SavedHistory.read(file.url).filter { range.contains($0.key) }
-                var batch = Bucket()
-                for value in part.values { batch.merge(value) }
-                guard sum.appendChecked(batch, written: &written) else { failed += 1; continue }
-                for (time, value) in part {
-                    result[time, default: Bucket()].merge(value)
-                }
+                let file = RustReport()
+                for (time, value) in part { file.add(value, at: time) }
+                if !report.append(file) { failed += 1 }
             } catch { failed += 1 }
         }
-        return (result, failed)
+        return (report.values, failed)
     }
 }
 
@@ -83,22 +76,18 @@ final class History {
     }
 
     func add(_ value: RustBucket, now: Int) {
-        if dw_history_add(core, value.handle, Int64(now)) {
+        let due = withExtendedLifetime(value) { dw_history_add(core, value.handle, Int64(now)) }
+        if due {
             // Failure keeps the Rust batch intact. flush records the warning.
             _ = try? flush(now: now)
         }
-    }
-
-    private static let collect: DWVisit = { raw, stamp, bucket in
-        guard let raw, let bucket else { return }
-        raw.assumingMemoryBound(to: Timeline.self).pointee[Int(stamp)] = RustBucket.decode(bucket)
     }
 
     private func batch(now: Int, includeMemory: Bool, range: Range<Int> = Int.min..<Int.max) -> Timeline {
         var values: Timeline = [:]
         withUnsafeMutablePointer(to: &values) { destination in
             dw_history_batch(core, Int64(now), includeMemory, Int64(range.lowerBound), Int64(range.upperBound),
-                             destination, Self.collect)
+                             destination, RustBucket.collect)
         }
         return values
     }
@@ -139,7 +128,7 @@ final class History {
     func recent(now: Int) -> Timeline {
         var values: Timeline = [:]
         withUnsafeMutablePointer(to: &values) { destination in
-            dw_history_live(core, Int64(now), destination, Self.collect)
+            dw_history_live(core, Int64(now), destination, RustBucket.collect)
         }
         return values
     }

@@ -34,7 +34,12 @@ final class RustBucket {
         return result
     }
 
-    var value: Bucket { Self.decode(handle) }
+    static let collect: DWVisit = { raw, stamp, bucket in
+        guard let raw, let bucket else { return }
+        raw.assumingMemoryBound(to: Timeline.self).pointee[Int(stamp)] = RustBucket.decode(bucket)
+    }
+
+    var value: Bucket { withExtendedLifetime(self) { Self.decode(handle) } }
 }
 
 extension RustBucket {

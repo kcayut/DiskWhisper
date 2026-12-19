@@ -56,3 +56,15 @@ bool dw_history_pending(const DWHistory *);
 bool dw_history_truncated(const DWHistory *);
 void dw_history_live(const DWHistory *, int64_t now, void *, DWVisit);
 void dw_history_batch(const DWHistory *, int64_t now, bool include_memory, int64_t from, int64_t until, void *, DWVisit);
+
+typedef struct DWReport DWReport;
+DWReport *dw_report_new(void);
+void dw_report_free(DWReport *);
+void dw_report_add(DWReport *, int64_t key, const DWBucket *);
+bool dw_report_append(DWReport *, const DWReport *file);
+// Borrowed until the report changes or is released.
+const DWBucket *dw_report_total(const DWReport *);
+void dw_report_bins(const DWReport *, void *, DWVisit);
+
+// The output buffer is borrowed only during the callback. 0 success, 1 invalid, 2 too large.
+int32_t dw_lzfse(const uint8_t *, size_t, bool encode, void *, void (*)(void *, const uint8_t *, size_t));

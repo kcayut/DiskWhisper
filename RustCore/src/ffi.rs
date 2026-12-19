@@ -173,3 +173,62 @@ extern "C" fn dw_history_batch(
 ) {
     history.batch(now, memory, from, until, |k, b| visit(ctx, k, b));
 }
+
+use crate::archive::Report;
+
+#[no_mangle]
+extern "C" fn dw_report_new() -> *mut Report {
+    Box::into_raw(Box::default())
+}
+
+#[no_mangle]
+unsafe extern "C" fn dw_report_free(report: *mut Report) {
+    if !report.is_null() {
+        // SAFETY: paired with dw_report_new once by the Swift owner.
+        drop(unsafe { Box::from_raw(report) });
+    }
+}
+
+#[no_mangle]
+extern "C" fn dw_report_add(report: &mut Report, key: i64, sample: &Bucket) {
+    report.add(key, sample);
+}
+
+#[no_mangle]
+extern "C" fn dw_report_append(report: &mut Report, file: &Report) -> bool {
+    report.append(file)
+}
+
+#[no_mangle]
+extern "C" fn dw_report_total(report: &Report) -> *const Bucket {
+    &report.total
+}
+
+#[no_mangle]
+extern "C" fn dw_report_bins(report: &Report, ctx: *mut c_void, visit: Visit) {
+    for (&key, value) in &report.bins {
+        visit(ctx, key, value);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[no_mangle]
+unsafe extern "C" fn dw_lzfse(
+    input: *const u8,
+    len: usize,
+    encode: bool,
+    ctx: *mut c_void,
+    accept: extern "C" fn(*mut c_void, *const u8, usize),
+) -> i32 {
+    if input.is_null() || len == 0 {
+        return crate::codec::Error::Invalid as i32;
+    }
+    // SAFETY: the host borrows a Data buffer for this synchronous transform.
+    match crate::codec::transform(unsafe { slice::from_raw_parts(input, len) }, encode) {
+        Ok(data) => {
+            accept(ctx, data.as_ptr(), data.len());
+            0
+        }
+        Err(e) => e as i32,
+    }
+}

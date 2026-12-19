@@ -74,3 +74,53 @@ extension RustCoreTests {
         XCTAssertEqual(decoded.grouped.writers["😀"]?.active, 1)
     }
 }
+
+extension RustCoreTests {
+    func testRC1AndRustCodecInteroperateInBothDirections() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var b = Bucket()
+        b.seconds = 5
+        b.samples = 1
+        b.disk = 50
+        b.writers["舊版"] = Writer(bytes: 40, peak: 8, active: 5)
+        try Archive(directory: root).save([300: b])
+        let file = try XCTUnwrap(HistoryFile.list(in: root).first)
+        let legacyData = try (Data(contentsOf: file.url) as NSData).decompressed(using: .lzfse)
+        let old = try PropertyListDecoder().decode(Timeline.self, from: legacyData as Data)
+        XCTAssertEqual(old[300]?.writers["舊版"]?.bytes, 40)
+        let rc1 = try legacyData.compressed(using: .lzfse)
+        let url = root.appendingPathComponent("rc1.dwm")
+        try (rc1 as Data).write(to: url)
+        XCTAssertEqual(try SavedHistory(contentsOf: url).timeline[300]?.disk, 50)
+    }
+
+    func testRustHistoricalReportMatchesSwiftForMixedArchives() {
+        var legacy = Bucket()
+        legacy.samples = 1
+        legacy.seconds = 1
+        legacy.disk = 17
+        legacy.writers["主程式"] = Writer(bytes: 10, peak: 10, active: 1)
+        var current = legacy
+        current.writers["Helper"] = Writer(bytes: 30, peak: 30, active: 1)
+        current.applications = ["主程式": Writer(bytes: 40, peak: 40, active: 1)]
+        var reference = Bucket()
+        let full = RustReport()
+        for i in 0..<120 {
+            let batch = RustReport()
+            for tick in 0..<5 {
+                let v = (i + tick) % 3 == 0 ? legacy : current
+                reference.merge(v)
+                batch.add(v, at: i % 7)
+            }
+            XCTAssertTrue(full.append(batch))
+        }
+        let result = full.total
+        XCTAssertEqual(result.samples, reference.samples)
+        XCTAssertEqual(full.values.count, 7)
+        XCTAssertEqual(result.disk, reference.disk)
+        XCTAssertEqual(result.grouped.writers["主程式"]?.active, reference.grouped.writers["主程式"]?.active)
+        XCTAssertEqual(result.grouped.writers["主程式"]?.bytes, reference.grouped.writers["主程式"]?.bytes)
+        XCTAssertEqual(result.grouped.writers["主程式"]?.peak, reference.grouped.writers["主程式"]?.peak)
+    }
+}
