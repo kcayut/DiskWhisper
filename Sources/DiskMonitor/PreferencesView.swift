@@ -1,0 +1,130 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+import DiskCore
+
+protocol LoginService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginService {}
+
+final class LoginItem: ObservableObject {
+    private let service: LoginService
+    @Published private(set) var status: SMAppService.Status
+    @Published private(set) var failure: String?
+
+    init(service: LoginService = SMAppService.mainApp) {
+        self.service = service
+        status = service.status
+    }
+
+    var registered: Bool { status == .enabled || status == .requiresApproval }
+
+    func refresh() {
+        if status != service.status { failure = nil }
+        status = service.status
+    }
+
+    func setRegistered(_ enabled: Bool) {
+        refresh()
+        guard enabled != registered else { return }
+        do {
+            if enabled { try service.register() }
+            else { try service.unregister() }
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+        status = service.status
+    }
+}
+
+struct PreferencesView: View {
+    @ObservedObject var model: Model
+    @StateObject var login = LoginItem()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("登入 Mac 時自動啟動")
+                        Spacer()
+                        Toggle("登入 Mac 時自動啟動", isOn: Binding(
+                            get: { login.registered }, set: login.setRegistered))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                    Text("登入後在選單列開始監控，不會彈出詳細視窗。")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if login.status == .requiresApproval {
+                        Label("等待核准，登入時尚不會啟動。", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(.orange)
+                    } else if login.status == .notFound {
+                        Text("系統找不到登入項目，請確認 App 的位置及簽署。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let failure = login.failure {
+                        Text("無法更新登入項目。\(failure)").foregroundStyle(.red)
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button("開啟系統的登入項目…") { SMAppService.openSystemSettingsLoginItems() }
+                        .controlSize(.small)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            } label: { Label("啟動", systemImage: "power").font(.headline) }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("取樣頻率", selection: Binding(get: { model.detail },
+                        set: { model.configure(detail: $0, storage: model.storage) })) {
+                        Text("一般 · 每 5 秒").tag(Detail.standard)
+                        Text("詳細 · 每 1 秒").tag(Detail.detailed)
+                    }.frame(width: 310, alignment: .leading)
+                    Picker("儲存方式", selection: Binding(get: { model.storage },
+                        set: { model.configure(detail: model.detail, storage: $0) })) {
+                        Text("極低寫入").tag(Storage.memory)
+                        Text("平衡").tag(Storage.balanced)
+                    }.frame(width: 310, alignment: .leading)
+                    Text(model.storage == .memory
+                         ? "平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。"
+                         : "每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。")
+                        .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
+                    Divider()
+                    Toggle("結束時儲存極低寫入模式的紀錄", isOn: $model.saveMemoryOnExit)
+                    if !model.saveMemoryOnExit {
+                        Text("未手動儲存的記憶體紀錄會在結束時消失。")
+                            .font(.callout).foregroundStyle(.orange)
+                    }
+                    if let error = model.error {
+                        Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            } label: { Label("監控與儲存", systemImage: "internaldrive").font(.headline) }
+
+            HStack {
+                Text("設定會立即生效").foregroundStyle(.secondary).font(.callout)
+                Spacer()
+                Button("完成") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 450)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { login.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in login.refresh() }
+    }
+}
+
+struct PreferencesButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "gearshape").font(.system(size: 15)).frame(width: 20, height: 18)
+        }
+        .help("設定 ⌘,").accessibilityLabel("設定")
+        .keyboardShortcut(",", modifiers: .command)
+    }
+}

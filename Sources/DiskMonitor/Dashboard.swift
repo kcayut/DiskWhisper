@@ -1,0 +1,391 @@
+import SwiftUI
+import DiskCore
+
+let ink = Color.indigo
+let sea = Color(red: 0.07, green: 0.62, blue: 0.53)
+func bytes(_ value: UInt64?) -> String {
+    guard let value else { return "—" }
+    let units = ["B", "KB", "MB", "GB", "TB", "PB"]
+    var number = Double(value), index = 0
+    while number >= 1000 && index < units.count - 1 { number /= 1000; index += 1 }
+    return number.formatted(.number.precision(.fractionLength(0...(number >= 100 ? 0 : 1)))) + " " + units[index]
+}
+
+private extension Bucket {
+    var processBytes: UInt64 { writers.values.reduce(0) { $0 + $1.bytes } }
+}
+private extension View {
+    func panel() -> some View {
+        self.padding(16)
+            .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.08)))
+    }
+}
+
+struct Slot: Identifiable {
+    let id: Int
+    var value = Bucket()
+    var date: Date { Date(timeIntervalSince1970: Double(id)) }
+    var daily = false
+    var crossesMidnight = false
+    var label: String {
+        if daily { return date.formatted(.dateTime.month(.defaultDigits).day()) }
+        if crossesMidnight { return date.formatted(.dateTime.month(.defaultDigits).day().hour().minute()) }
+        return date.formatted(date: .omitted, time: .standard)
+    }
+}
+
+struct PlotData {
+    var slots: [Slot]
+    var total = Bucket()
+    let step: Int
+
+    init(_ report: Report?, day: Date?, snapshot: HistorySnapshot? = nil) {
+        if let snapshot {
+            step = snapshot.step
+            total = snapshot.total
+            let dates = snapshot.dates
+            let multi = !Calendar.current.isDate(Date(timeIntervalSince1970: Double(dates.first ?? 0)),
+                                                 inSameDayAs: Date(timeIntervalSince1970: Double(dates.last ?? 0)))
+            slots = dates.map { Slot(id: $0, value: snapshot.values[$0] ?? Bucket(),
+                                     daily: snapshot.file == nil, crossesMidnight: multi) }
+            return
+        }
+        let start, count: Int
+        if let day, let span = Calendar.current.dateInterval(of: .day, for: day) {
+            start = Int(span.start.timeIntervalSince1970)
+            count = Int(span.duration / 3600)
+            step = 3600
+        } else {
+            let now = Int((report?.timestamp ?? Date()).timeIntervalSince1970)
+            start = now / 30 * 30 - 900
+            count = 31
+            step = 30
+        }
+        let interval = step
+        slots = (0..<count).map { Slot(id: start + $0 * interval) }
+        for (time, sample) in report?.timeline ?? [:] where time >= start {
+            let index = (time - start) / step
+            guard slots.indices.contains(index) else { continue }
+            slots[index].value.merge(sample)
+            total.merge(sample)
+        }
+    }
+}
+
+struct Dashboard: View {
+    @ObservedObject var model: Model
+    @State private var selection: Int?
+    @State private var showProcesses = false
+    @State private var order = ProcessOrder()
+    @State private var filters = ProcessFilters()
+    @State private var showFilters = false
+    @State private var historyMode: HistoryMode?
+    @State private var hover: Int?
+
+    private var live: Bool { model.day == nil }
+    private var color: Color { showProcesses ? sea : ink }
+    private func amount(_ slot: Slot) -> UInt64? {
+        guard slot.value.samples > 0 else { return nil }
+        return showProcesses ? slot.value.processBytes : slot.value.disk
+    }
+
+    var body: some View {
+        let plot = PlotData(model.report, day: model.day, snapshot: model.snapshot)
+        let picked = plot.slots.first { $0.id == selection }
+        let value = picked?.value ?? plot.total
+        VStack(spacing: 12) {
+            if let snapshot = model.snapshot {
+                historyHeader(snapshot)
+            } else {
+                controls
+            }
+            HStack(spacing: 12) {
+                metric("裝置寫入 · disk0", "internaldrive.fill", bytes(value.disk), ink)
+                    .help("裝置層寫入量，包含系統寫入。無法取得資料時顯示 —。")
+                metric("可讀程序寫入", "square.stack.3d.up.fill", bytes(value.samples > 0 ? value.processBytes : nil), sea)
+                    .help("所有可讀程序的寫入差值。此數值與 disk0 統計範圍不同，請分開解讀。")
+                metric("監視器自身寫入", "waveform.path.ecg", bytes(value.samples > 0 ? value.monitor : nil), .orange)
+                    .help("本程式取樣期間的寫入差值，已包含在可讀程序寫入中。")
+            }
+            chart(plot)
+            ranking(value, picked: picked)
+            if let warning = model.error ?? model.report?.warning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let snapshot = model.snapshot {
+                HStack {
+                    Text("\(snapshot.fileCount) 個存檔 · \(snapshot.total.samples) 次取樣 · 累計監控 \(Duration.seconds(snapshot.total.seconds).formatted(.time(pattern: .hourMinuteSecond)))")
+                        .monospacedDigit()
+                    Spacer()
+                    if snapshot.failed > 0 {
+                        Text("已略過 \(snapshot.failed) 個無法讀取的檔案").foregroundStyle(.orange)
+                    }
+                }.font(.callout).foregroundStyle(.secondary)
+            } else {
+                SaveControls(model: model)
+            }
+            footer
+        }
+        .padding(18)
+        .frame(minWidth: 740, minHeight: 590)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
+        .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
+        .sheet(item: $historyMode) { mode in HistoryPicker(model: model, mode: mode) }
+    }
+
+    private var historyButtons: some View {
+        HStack(spacing: 8) {
+            Button { historyMode = .file } label: { Label("載入歷史紀錄", systemImage: "folder") }
+            Button { historyMode = .statistics } label: { Label("歷史統計", systemImage: "chart.bar") }
+        }.controlSize(.small)
+    }
+
+    private func historyHeader(_ snapshot: HistorySnapshot) -> some View {
+        let first = Date(timeIntervalSince1970: Double(snapshot.dates.first ?? 0))
+        let last = Date(timeIntervalSince1970: Double(snapshot.dates.last ?? 0))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(snapshot.file == nil ? "歷史統計" : "單次存檔").font(.headline)
+                if snapshot.file == nil {
+                    Text("\(first.formatted(date: .numeric, time: .omitted)) – \(last.formatted(date: .numeric, time: .omitted))")
+                } else {
+                    Text(first.formatted(date: .numeric, time: .shortened) + " 起")
+                        .help(snapshot.file?.lastPathComponent ?? "")
+                }
+                Spacer()
+                historyButtons
+                PreferencesButton(action: model.openSettings)
+                Button("回到即時") { model.day = nil }.controlSize(.small).buttonStyle(.borderedProminent)
+            }
+            HStack(spacing: 14) {
+                if snapshot.file == nil {
+                    Text("裝置有紀錄 \(snapshot.recordedDays) / \(snapshot.dates.count) 天")
+                    Text("日均寫入 \(bytes(snapshot.dailyAverage))")
+                        .help("只計入有裝置紀錄的日期，含未滿一天的紀錄。")
+                    if let key = snapshot.busiestDay {
+                        Text("最高 \(Date(timeIntervalSince1970: Double(key)).formatted(.dateTime.month().day())) · \(bytes(snapshot.values[key]?.disk))")
+                    }
+                } else {
+                    Text("一般取樣 \(snapshot.total.samples - snapshot.total.detailed) 次 · 詳細取樣 \(snapshot.total.detailed) 次")
+                }
+                Spacer()
+                Text("寫入程序 \(snapshot.total.writers.count) 個")
+            }.font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Picker("範圍", selection: Binding(get: { live },
+                    set: { model.day = $0 ? nil : Calendar.current.startOfDay(for: Date()) })) {
+                    Text("最近 15 分鐘").tag(true)
+                    Text("按日查看").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                Spacer()
+                historyButtons
+                PreferencesButton(action: model.openSettings)
+            }
+            HStack(spacing: 10) {
+                if let day = model.day {
+                    DayNavigation(model: model, selected: day)
+                } else {
+                    Label("即時監控", systemImage: "waveform.path.ecg").font(.headline)
+                    Text("每 30 秒一格").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button(action: model.openSettings) {
+                    Text("\(model.detail.rawValue) · 每 \(Int(model.detail.interval)) 秒  /  \(model.storage.rawValue)")
+                        .foregroundStyle(.secondary).font(.callout)
+                }.buttonStyle(.plain).help("調整取樣頻率和儲存方式")
+            }.frame(height: 28)
+        }
+    }
+
+    private func metric(_ title: String, _ icon: String, _ value: String, _ tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(tint)
+                .frame(width: 36, height: 36).background(tint.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.callout).foregroundStyle(.secondary)
+                Text(value).font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
+            Spacer(minLength: 0)
+        }.panel()
+    }
+
+    private func chart(_ data: PlotData) -> some View {
+        let largest = data.slots.compactMap(amount).max() ?? 0
+        let focused = data.slots.first { $0.id == (hover ?? selection) }
+        return VStack(spacing: 10) {
+            HStack {
+                Text("寫入趨勢").font(.headline)
+                Text(data.step == 0 ? "每日" : data.step == 30 ? "每 30 秒" : data.step >= 3600 ? "每 \(data.step / 3600) 小時" : "每 \(data.step / 60) 分鐘").foregroundStyle(.secondary)
+                Spacer()
+                if let focused {
+                    Text("\(focused.label) 起  ·  \(bytes(amount(focused)))").monospacedDigit()
+                } else {
+                    Text(largest > 0 ? "最高 \(bytes(largest))" : "尚無寫入量").foregroundStyle(.secondary)
+                }
+                Picker("資料來源", selection: $showProcesses) {
+                    Text("裝置").tag(false)
+                    Text("程序").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 128).controlSize(.small)
+            }
+            GeometryReader { geo in
+                ZStack {
+                    VStack { Divider(); Spacer(); Divider(); Spacer(); Divider() }.opacity(0.55)
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(data.slots) { slot in
+                            let quantity = amount(slot)
+                            let height = geo.size.height * Double(quantity ?? 0) / Double(max(1, largest))
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(color.opacity(selection == nil || selection == slot.id ? 0.9 : 0.3))
+                                    .frame(height: max(quantity == nil ? 0 : 2, height))
+                            }
+                            .padding(.horizontal, data.slots.count > 48 ? 1 : 2)
+                            .background(color.opacity(hover == slot.id || selection == slot.id ? 0.10 : 0))
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                if inside { hover = slot.id } else if hover == slot.id { hover = nil }
+                            }
+                            .onTapGesture { if slot.value.samples > 0 { selection = selection == slot.id ? nil : slot.id } }
+                            .accessibilityLabel("\(slot.label) 起，\(bytes(quantity))")
+                        }
+                    }
+                }
+            }.frame(height: 76)
+            HStack {
+                if model.day != nil && model.snapshot == nil {
+                    ForEach([0, 6, 12, 18, data.slots.count - 1], id: \.self) { index in
+                        if index > 0 { Spacer() }
+                        if data.slots.indices.contains(index) {
+                            Text(String(format: "%02d:00", Calendar.current.component(.hour, from: data.slots[index].date)))
+                        }
+                    }
+                } else {
+                    Text(data.slots.first?.label ?? "")
+                    Spacer()
+                    Text(data.step == 0 ? "點選日期查看當天程序 · 空白表示無資料" : "點選長條查看該時段的程序")
+                    Spacer()
+                    Text(data.slots.last?.label ?? "")
+                }
+            }.font(.caption).foregroundStyle(.secondary)
+        }.panel()
+    }
+
+    private func heading(_ column: ProcessOrder.Column) -> some View {
+        let selected = order.column == column
+        return Button {
+            order.select(column)
+        } label: {
+            HStack(spacing: 3) {
+                Text(column.rawValue)
+                Image(systemName: selected ? (order.ascending ? "chevron.up" : "chevron.down") : "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selected ? (order.ascending ? "升冪" : "降冪") : "未排序")
+        .help("依\(column.rawValue)排序，再按一次反向排列。")
+    }
+
+    private func ranking(_ data: Bucket, picked: Slot?) -> some View {
+        let rows = filters.rows(in: data, order: order)
+        let maxBytes = max(1, rows.map { $0.value.bytes }.max() ?? 0)
+        return VStack(spacing: 9) {
+            HStack(spacing: 8) {
+                Text("程序排行").font(.headline)
+                if filters.active {
+                    Text("\(rows.count) / \(data.writers.count) · \(bytes(rows.reduce(0) { $0 + $1.value.bytes }))")
+                        .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                        .help("符合條件的程序數量、全部程序數量與篩選後的寫入量總和")
+                } else {
+                    Text("\(rows.count)").foregroundStyle(.secondary)
+                }
+                if let picked {
+                    Button("\(picked.label) 起  ×") { selection = nil }.controlSize(.small)
+                }
+                Spacer(minLength: 0)
+                TextField("搜尋程序", text: $filters.query)
+                    .textFieldStyle(.roundedBorder).frame(width: 148)
+                    .help("可輸入多個關鍵字，以逗號分隔。")
+                Button {
+                    showFilters.toggle()
+                } label: {
+                    Label(filters.advancedCount > 0 ? "篩選 \(filters.advancedCount)" : "篩選",
+                          systemImage: filters.advancedCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+                .popover(isPresented: $showFilters, arrowEdge: .top) { FilterPanel(filters: $filters) }
+                if filters.active {
+                    Button("清除") { filters = ProcessFilters() }.help("清除程序搜尋與篩選條件")
+                }
+            }
+            HStack {
+                heading(.name).frame(maxWidth: .infinity, alignment: .leading)
+                heading(.bytes).frame(width: 102, alignment: .trailing)
+                heading(.peak).frame(width: 114, alignment: .trailing)
+                heading(.time).frame(width: 100, alignment: .trailing)
+                heading(.activity).frame(width: 76, alignment: .trailing)
+                    .help("有觀察到寫入的取樣區間，占這段監控時間的比例。點選可排序。")
+            }.font(.callout)
+            Divider()
+            if rows.isEmpty {
+                Text(filters.error ?? (data.samples == 0 ? "這段時間尚無取樣資料" : filters.active ? "沒有符合條件的程序" : "這段時間尚未觀察到程序寫入"))
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows, id: \.key) { name, writer in
+                            HStack {
+                                Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                                    .padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(height: 25).background(alignment: .leading) {
+                                        GeometryReader { size in
+                                            RoundedRectangle(cornerRadius: 5).fill(sea.opacity(0.13))
+                                                .frame(width: size.size.width * Double(writer.bytes) / Double(maxBytes))
+                                        }
+                                    }
+                                Text(bytes(writer.bytes)).frame(width: 102, alignment: .trailing)
+                                Text(bytes(UInt64(writer.peak)) + "/s").frame(width: 114, alignment: .trailing)
+                                Text(model.snapshot != nil
+                                     ? writer.peakTime.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
+                                     : writer.peakTime.formatted(date: .omitted, time: .standard))
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                                    .help(writer.peakTime.formatted(date: .numeric, time: .standard))
+                                    .frame(width: 100, alignment: .trailing)
+                                Text((writer.active / data.seconds).formatted(.percent.precision(.fractionLength(0))))
+                                    .frame(width: 76, alignment: .trailing)
+                            }.monospacedDigit().frame(height: 32)
+                        }
+                    }
+                }.frame(minHeight: 40, idealHeight: 100, maxHeight: .infinity)
+            }
+        }.panel()
+    }
+
+    private var footer: some View {
+        HStack(spacing: 7) {
+            if model.snapshot != nil {
+                Label("唯讀檢視 · 背景取樣仍在進行", systemImage: "clock.arrow.circlepath")
+            } else if let report = model.report {
+                Circle().fill(report.readable > 0 ? sea : .orange).frame(width: 7, height: 7)
+                Text("可讀程序 \(report.readable) / \(report.listed)")
+                Text("·  更新於 \(report.timestamp.formatted(date: .omitted, time: .standard))")
+                if !report.deviceAvailable { Text("·  disk0 無法讀取").foregroundStyle(.orange) }
+                if report.pending { Text("·  等待批次存檔") }
+            } else { Text("讀取中…") }
+            Spacer()
+            Text("關閉視窗後仍會取樣")
+            Button("結束監視器") { NSApp.terminate(nil) }.controlSize(.small).keyboardShortcut("q")
+        }.font(.callout).foregroundStyle(.secondary)
+    }
+}

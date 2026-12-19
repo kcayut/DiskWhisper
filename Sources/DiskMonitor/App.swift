@@ -1,0 +1,268 @@
+import AppKit
+import SwiftUI
+import DiskCore
+
+@main
+enum App {
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.delegate = delegate
+        application.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
+
+final class Model: ObservableObject {
+    @Published private(set) var detail: Detail
+    @Published private(set) var storage: Storage
+    @Published private(set) var report: Report?
+    @Published var error: String?
+    @Published var saved: String?
+    @Published var saveMemoryOnExit: Bool {
+        didSet { defaults.set(saveMemoryOnExit, forKey: "saveMemoryOnExit") }
+    }
+    var openSettings: () -> Void = {}
+    let historyDirectory: URL
+    @Published private(set) var snapshot: HistorySnapshot?
+    @Published var day: Date? { didSet { snapshot = nil; refresh() } }
+    @Published var visible = false { didSet { refresh() } }
+    private let recorder: Recorder
+    private let defaults: UserDefaults
+
+    init(directory: URL = URL.applicationSupportDirectory.appending(path: "DiskUsageMonitor/History"),
+         defaults: UserDefaults = .standard) {
+        historyDirectory = directory
+        self.defaults = defaults
+        let detail = Detail(rawValue: defaults.string(forKey: "detail") ?? "") ?? .standard
+        let storage = Storage(rawValue: defaults.string(forKey: "storage") ?? "") ?? .memory
+        self.detail = detail
+        self.storage = storage
+        saveMemoryOnExit = defaults.object(forKey: "saveMemoryOnExit") as? Bool ?? true
+        recorder = Recorder(directory: directory, detail: detail, storage: storage)
+        recorder.start { [weak self] report in
+            guard let self, self.visible, self.snapshot == nil, report.day == self.day else { return }
+            self.report = report
+        }
+    }
+
+    func configure(detail: Detail, storage: Storage) {
+        guard self.detail != detail || self.storage != storage else { return }
+        do {
+            try recorder.configure(detail: detail, storage: storage)
+            self.detail = detail
+            self.storage = storage
+            defaults.set(detail.rawValue, forKey: "detail")
+            defaults.set(storage.rawValue, forKey: "storage")
+            error = nil
+        } catch {
+            self.error = "平衡模式尚有資料無法存檔，已保留原設定。\(error.localizedDescription)"
+        }
+    }
+
+    // Resolve days only when a calendar opens. Single-day archives need no decompression.
+    func recordedDates(calendar: Calendar = .current) async -> Set<Date> {
+        let keys = recorder.unsavedKeys()
+        let directory = historyDirectory
+        return await Task.detached(priority: .userInitiated) {
+            func date(_ stamp: Int) -> Date {
+                calendar.startOfDay(for: Date(timeIntervalSince1970: Double(stamp)))
+            }
+            var days = Set(keys.map(date))
+            for file in (try? HistoryFile.list(in: directory)) ?? [] {
+                guard let span = file.interval else { continue }
+                if calendar.isDate(span.start, inSameDayAs: span.end.addingTimeInterval(-1)) {
+                    days.insert(calendar.startOfDay(for: span.start))
+                } else if let data = try? SavedHistory(contentsOf: file.url) {
+                    days.formUnion(data.timeline.keys.map(date))
+                }
+            }
+            return days
+        }.value
+    }
+
+    func display(_ history: HistorySnapshot) {
+        snapshot = history
+        refresh()
+    }
+
+    private func refresh() {
+        report = nil
+        recorder.observe(visible: visible && snapshot == nil, day: day)
+    }
+
+    func observeSummary(_ observer: ((Report) -> Void)?) {
+        recorder.observeSummary(observer)
+    }
+
+    func saveNow() {
+        do {
+            let wrote = try recorder.saveNow()
+            saved = wrote ? "已儲存 " + Date().formatted(date: .omitted, time: .standard) : "沒有新紀錄"
+            error = nil
+        } catch {
+            saved = nil
+            self.error = "無法儲存，紀錄仍保留在記憶體。\(error.localizedDescription)"
+        }
+    }
+
+    func finish() throws { try recorder.flush(includeMemory: saveMemoryOnExit) }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+    private var item: NSStatusItem!
+    let popover = NSPopover()
+    private var fallbackAnchor: NSPanel?
+    private(set) var window: NSWindow!
+    private var model: Model!
+    private(set) var settingsWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model = Model()
+        model.openSettings = { [weak self] in self?.showSettings() }
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let button = item.button
+        button?.image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "磁碟寫入監視器")
+        button?.toolTip = "磁碟寫入監視器 · 右鍵顯示選單"
+        button?.target = self
+        button?.action = #selector(statusClicked)
+        button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.animates = false
+    }
+
+    private func createWindow() {
+        let controller = NSHostingController(rootView: Dashboard(model: model))
+        controller.sizingOptions = []
+        window = NSWindow(contentViewController: controller)
+        window.title = "磁碟寫入監視器"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 850, height: 670))
+        window.contentMinSize = NSSize(width: 740, height: 590)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+    }
+
+    @objc private func statusClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            popover.close()
+            let menu = NSMenu()
+            menu.addItem(withTitle: "查看詳細資料", action: #selector(show), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "設定…", action: #selector(showSettings), keyEquivalent: ",").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "結束監視器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            item.menu = menu
+            item.button?.performClick(nil)
+            item.menu = nil
+        } else if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            showSummary()
+        }
+    }
+
+    func showSummary() {
+        guard let button = item.button, !popover.isShown else { return }
+        let summary = SummaryModel()
+        let view = SummaryView(model: model, summary: summary) { [weak self] in self?.show() }
+        popover.contentViewController = NSHostingController(rootView: view)
+        popover.contentSize = SummaryView.size
+        // A hidden/overflowing menu bar can report a zero-height status window.
+        // Reopening the app should still give the user a way to reach the panel.
+        let anchor: NSView
+        if let frame = button.window?.frame, !frame.isEmpty {
+            anchor = button
+        } else {
+            let mouse = NSEvent.mouseLocation
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+                else { return }
+            let bounds = screen.visibleFrame
+            let x = mouse.y > bounds.maxY - 40
+                ? mouse.x : bounds.maxX - SummaryView.size.width / 2 - 12
+            let rect = NSRect(x: x, y: bounds.maxY - 1, width: 1, height: 1)
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = true
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            guard let content = panel.contentView else { return }
+            panel.orderFrontRegardless()
+            fallbackAnchor = panel
+            anchor = content
+        }
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        guard let controller = popover.contentViewController as? NSHostingController<SummaryView> else { return }
+        let summary = controller.rootView.summary
+        model.observeSummary { [weak summary] report in summary?.report = report }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        model.observeSummary(nil)
+        popover.contentViewController = nil
+        fallbackAnchor?.orderOut(nil)
+        fallbackAnchor = nil
+    }
+
+    @objc func showSettings() {
+        popover.close()
+        if settingsWindow == nil {
+            let controller = NSHostingController(rootView: PreferencesView(model: model))
+            let panel = NSWindow(contentViewController: controller)
+            panel.title = "監視器設定"
+            panel.styleMask = [.titled, .closable]
+            panel.isRestorable = false
+            panel.isReleasedWhenClosed = false
+            panel.center()
+            settingsWindow = panel
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func show() {
+        popover.close()
+        if window == nil { createWindow() }
+        NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        model.visible = true
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        model.visible = window.occlusionState.contains(.visible)
+    }
+    func windowWillClose(_ notification: Notification) { model.visible = false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSummary()
+        return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        popover.close()
+        if let item { NSStatusBar.system.removeStatusItem(item) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        do {
+            try model.finish()
+            return .terminateNow
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "尚有未儲存的寫入紀錄"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "取消結束")
+            alert.addButton(withTitle: "捨棄並結束")
+            return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        }
+    }
+}

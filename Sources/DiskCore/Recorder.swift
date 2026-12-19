@@ -1,0 +1,127 @@
+import Foundation
+
+public struct Report {
+    public let timestamp: Date
+    public let day: Date?
+    public let listed: Int
+    public let readable: Int
+    public let deviceAvailable: Bool
+    public let warning: String?
+    public let timeline: [Int: Bucket]
+    public let pending: Bool
+}
+
+public final class Recorder {
+    private let queue = DispatchQueue(label: "DiskMonitor.sampling", qos: .utility)
+    private let sampler = Sampler()
+    private let history: History
+    private var previous: Snapshot?
+    private var timer: DispatchSourceTimer?
+    private var detail: Detail
+    private var visible = false
+    private var day: Date?
+    private var summary: ((Report) -> Void)?
+    private var receive: ((Report) -> Void)?
+    private var now: Int { Int(Date().timeIntervalSince1970) }
+
+    public init(directory: URL, detail: Detail, storage: Storage) {
+        self.detail = detail
+        history = History(storage: storage, archive: Archive(directory: directory),
+                          now: Int(Date().timeIntervalSince1970))
+    }
+
+    public func start(receive: @escaping (Report) -> Void) {
+        queue.async {
+            self.receive = receive
+            self.previous = self.sampler.read()
+            self.schedule()
+        }
+    }
+
+    private func schedule() {
+        timer?.cancel()
+        let source = DispatchSource.makeTimerSource(queue: queue)
+        source.schedule(deadline: .now() + detail.interval, repeating: detail.interval, leeway: .milliseconds(100))
+        source.setEventHandler { [weak self] in self?.sample() }
+        timer = source
+        source.resume()
+    }
+
+    private func sample() {
+        let current = sampler.read()
+        if let last = previous, let delta = sampler.delta(from: last, to: current, detail: detail) {
+            history.add(delta, now: Int(current.time.timeIntervalSince1970))
+        }
+        previous = current
+        publish()
+    }
+
+    public func observe(visible: Bool, day: Date?) {
+        queue.async {
+            self.visible = visible
+            self.day = day
+            self.publish()
+        }
+    }
+
+    public func unsavedKeys() -> Set<Int> {
+        queue.sync { history.unsavedKeys(now: now) }
+    }
+
+    public func observeSummary(_ observer: ((Report) -> Void)?) {
+        queue.async {
+            self.summary = observer
+            if observer != nil { self.publish() }
+        }
+    }
+
+    private func publish() {
+        guard visible || summary != nil, let current = previous else { return }
+        let stamp = now
+        let recent = summary != nil || day == nil ? history.recent(now: stamp) : [:]
+        func report(_ timeline: Timeline, day: Date? = nil, dayWarning: String? = nil) -> Report {
+            let warning = history.truncated ? "待存資料已達上限，部分紀錄已捨棄。" : history.warning ?? dayWarning
+            return Report(timestamp: current.time, day: day, listed: current.listed,
+                          readable: current.processes.count, deviceAvailable: current.diskID != nil,
+                          warning: warning, timeline: timeline, pending: !history.pending.isEmpty)
+        }
+        if let summary {
+            let snapshot = report(recent)
+            DispatchQueue.main.async { summary(snapshot) }
+        }
+        guard visible, let receive else { return }
+        let snapshot: Report
+        if let day, let span = Calendar.current.dateInterval(of: .day, for: day) {
+            let range = Int(span.start.timeIntervalSince1970)..<Int(span.end.timeIntervalSince1970)
+            snapshot = report(history.day(range, now: stamp), day: day, dayWarning: history.readWarning)
+        } else {
+            snapshot = report(recent)
+        }
+        DispatchQueue.main.async { receive(snapshot) }
+    }
+
+    public func configure(detail: Detail, storage: Storage) throws {
+        try queue.sync {
+            sample() // Attribute the last partial interval to the old settings.
+            try history.change(to: storage, now: now)
+            self.detail = detail
+            previous = sampler.read()
+            schedule()
+            publish()
+        }
+    }
+
+    public func saveNow() throws -> Bool {
+        try queue.sync {
+            defer { publish() }
+            return try history.flush(now: now, includeMemory: true)
+        }
+    }
+
+    public func flush(includeMemory: Bool = false) throws {
+        try queue.sync {
+            sample()
+            try history.flush(now: now, includeMemory: includeMemory)
+        }
+    }
+}
