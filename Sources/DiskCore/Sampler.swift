@@ -17,9 +17,22 @@ struct Identity: Hashable {
 struct Snapshot {
     var time: Date
     var listed: Int
-    var processes: [Identity: UInt64]
+    var entries: [DMProcess]
+    var processes: [Identity: UInt64] {
+        Dictionary(entries.map { (Identity(pid: $0.pid, start: $0.start), $0.written) },
+                   uniquingKeysWith: { _, last in last })
+    }
+    var device: DWDevice { DWDevice(id: diskID ?? 0, bytes: bytes, known: diskID != nil) }
     var diskID: UInt64?
     var bytes: UInt64
+}
+
+extension Snapshot {
+    init(time: Date, listed: Int, processes: [Identity: UInt64], diskID: UInt64?, bytes: UInt64) {
+        self.init(time: time, listed: listed, entries: processes.map {
+            DMProcess(pid: $0.key.pid, start: $0.key.start, written: $0.value)
+        }, diskID: diskID, bytes: bytes)
+    }
 }
 
 public struct Writer: Codable {
@@ -84,14 +97,9 @@ final class Sampler {
     func read() -> Snapshot {
         var count: Int32 = 0
         let n = dm_processes(&buffer, 8192, &count)
-        var processes = [Identity: UInt64](minimumCapacity: Int(n))
-        for i in 0..<Int(n) {
-            let entry = buffer[i]
-            processes[Identity(pid: entry.pid, start: entry.start)] = entry.written
-        }
         var bytes: UInt64 = 0, disk: UInt64 = 0
         let found = dm_disk0(&bytes, &disk)
-        return Snapshot(time: Date(), listed: Int(count), processes: processes,
+        return Snapshot(time: Date(), listed: Int(count), entries: Array(buffer.prefix(Int(n))),
                         diskID: found ? disk : nil, bytes: bytes)
     }
 
@@ -108,33 +116,26 @@ final class Sampler {
         return result
     }
 
-    func delta(from previous: Snapshot, to now: Snapshot, detail: Detail) -> Bucket? {
-        let seconds = now.time.timeIntervalSince(previous.time)
-        // Rebaseline after sleep and clock changes instead of attributing a long gap to one spike.
-        guard seconds > 0, seconds <= max(10, detail.interval * 3) else { return nil }
-        var bucket = Bucket()
-        bucket.seconds = seconds
-        bucket.samples = 1
-        bucket.detailed = detail == .detailed ? 1 : 0
-        if now.diskID != nil, now.diskID == previous.diskID, now.bytes >= previous.bytes {
-            bucket.disk = now.bytes - previous.bytes
+    func sample(from previous: Snapshot, to now: Snapshot, detail: Detail) -> RustBucket? {
+        var changes = now.entries
+        let raw = previous.entries.withUnsafeBufferPointer { old in
+            changes.withUnsafeMutableBufferPointer { current in
+                dw_difference(old.baseAddress, old.count, current.baseAddress, current.count,
+                              previous.device, now.device, now.time.timeIntervalSince(previous.time),
+                              detail == .detailed, ownPID)
+            }
         }
-        var totals: [String: UInt64] = [:]
-        var apps: [String: UInt64] = [:]
-        for (id, written) in now.processes {
-            guard let last = previous.processes[id], written > last else { continue }
-            let bytes = written - last
-            if id.pid == ownPID { bucket.monitor = bytes }
-            let (process, application) = name(id)
-            totals[process, default: 0] += bytes
-            apps[application, default: 0] += bytes
+        guard let raw else { return nil }
+        let bucket = RustBucket(owned: raw)
+        for entry in changes where entry.written > 0 {
+            let (process, application) = name(Identity(pid: entry.pid, start: entry.start))
+            dw_record(bucket.handle, process, application, entry.written, now.time.timeIntervalSinceReferenceDate)
         }
-        func record(_ count: UInt64) -> Writer {
-            Writer(bytes: count, peak: Double(count) / seconds, peakTime: now.time, active: seconds)
-        }
-        bucket.writers = totals.mapValues(record)
-        if totals != apps { bucket.applications = apps.mapValues(record) }
         if names.count > 1024 { names.removeAll() }
         return bucket
+    }
+
+    func delta(from previous: Snapshot, to now: Snapshot, detail: Detail) -> Bucket? {
+        sample(from: previous, to: now, detail: detail)?.value
     }
 }

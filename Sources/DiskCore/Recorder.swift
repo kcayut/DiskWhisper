@@ -108,7 +108,7 @@ public final class Recorder {
         func report(_ timeline: Timeline, day: Date? = nil, dayWarning: String? = nil) -> Report {
             let warning = history.truncated ? "待存資料已達上限，部分紀錄已捨棄。" : history.warning ?? dayWarning
             return Report(timestamp: current.time, day: day, listed: current.listed,
-                          readable: current.processes.count, deviceAvailable: current.diskID != nil,
+                          readable: current.entries.count, deviceAvailable: current.diskID != nil,
                           warning: warning, timeline: timeline, pending: !history.pending.isEmpty)
         }
         if let summary {
