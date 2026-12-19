@@ -8,7 +8,11 @@ mode="${1:-}"
 version="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
 name="DiskWhisper-$version"
 case "$mode" in
-    candidate) name="$name-rc.1-universal-adhoc" ;;
+    candidate)
+        channel="$(plutil -extract DWChannel raw Info.plist)"
+        [[ "$channel" =~ ^RC[[:space:]]([0-9]+)$ ]] || exit 2
+        name="$name-rc.${BASH_REMATCH[1]}-universal-adhoc"
+        ;;
     distribution)
         if [[ -z "${SIGNING_IDENTITY:-}" || -z "${NOTARY_PROFILE:-}" ]]; then
             echo "正式發行需要 SIGNING_IDENTITY 和 NOTARY_PROFILE。" >&2
@@ -36,6 +40,11 @@ verify() {
     [[ "$(plutil -extract CFBundleShortVersionString raw "$path/Contents/Info.plist")" == "$version" ]]
     for arch in arm64 x86_64; do
         [[ " $architectures " == *" $arch "* ]] || { echo "缺少 $arch 架構。" >&2; exit 1; }
+        local symbols
+        symbols="$(nm -arch "$arch" -gj "$executable")"
+        for fn in dw_watch_step dw_difference dw_history_add dw_report_append dw_lzfse; do
+            grep -Fx "_$fn" <<< "$symbols" >/dev/null || { echo "缺少 $arch Rust 符號 $fn。" >&2; exit 1; }
+        done
         otool -arch "$arch" -l "$executable" | awk '$1=="minos" && $2=="14.0" {ok=1} END {exit !ok}'
         codesign -d --arch "$arch" --verbose=4 "$path" 2>&1 | grep 'flags=.*runtime' >/dev/null
     done

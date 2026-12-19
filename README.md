@@ -2,13 +2,13 @@
 
 **今天是哪些 App 在寫入磁碟？** 從 Mac 選單列看最近 15 分鐘的寫入量，展開詳細資料追查尖峰，按日回看，再用週報找出長期寫入的 App。支援 macOS 14 以上，無須開啟「活動監視器」或取得管理員權限。
 
-**1.0.0 RC 1 · 內部測試版**　Apple Silicon 與 Intel 通用建置，尚未經 Developer ID 簽署及 Apple 公證。若從瀏覽器下載時受 Gatekeeper 阻擋，建議使用下方的本機建置方式。請勿關閉系統安全設定。
+**1.0.0 RC 2 · Rust 核心內部測試版**　Apple Silicon 與 Intel 通用建置，尚未經 Developer ID 簽署及 Apple 公證。若從瀏覽器下載時受 Gatekeeper 阻擋，建議使用下方的本機建置方式。請勿關閉系統安全設定。
 
-[候選版下載與校驗](releases/v1.0.0-rc.1/) · [操作畫面](#操作畫面) · [隱私說明](docs/PRIVACY.md) · [建置與發行驗收](docs/RELEASE.md)
+[候選版下載與校驗](releases/) · [Rust 核心](RustCore/README.md) · [操作畫面](#操作畫面) · [隱私說明](docs/PRIVACY.md) · [建置與發行驗收](docs/RELEASE.md)
 
 ## 啟動
 
-在有完整 Xcode 的 Mac 上，從專案目錄建置並開啟
+在有完整 Xcode 和 Rust 的 Mac 上，從專案目錄建置並開啟
 
 ```sh
 ./scripts/build.sh && open "dist/DiskWhisper.app"
@@ -112,7 +112,7 @@
 
 ## 測試
 
-有完整 Xcode 時執行
+從專案根目錄執行 Rust 和 Swift 整合測試
 
 ```sh
 ./scripts/test.sh
