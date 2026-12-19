@@ -6,17 +6,6 @@ struct Archive {
     let directory: URL
     static let retention = 90 * 86400
 
-    private func files() throws -> [(URL, Int)] {
-        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .compactMap { url in
-                guard url.pathExtension == "dwm",
-                      let stamp = Int(url.lastPathComponent.prefix(while: { $0.isNumber })),
-                      url.lastPathComponent.hasPrefix("\(stamp)-") else { return nil }
-                return (url, stamp)
-            }
-    }
-
     func save(_ pending: Timeline) throws {
         guard let end = pending.keys.max(), let start = pending.keys.min() else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -24,29 +13,35 @@ struct Archive {
         let destination = directory.appendingPathComponent("\(end)-\(start)-\(UUID()).dwm")
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try (encoder.encode(pending) as NSData).compressed(using: .lzfse)
+        let encoded = try encoder.encode(pending)
+        guard encoded.count <= SavedHistory.maxDecoded else { throw SavedHistory.ReadError.tooLarge }
+        let data = try (encoded as NSData).compressed(using: .lzfse)
+        guard data.length <= SavedHistory.maxEncoded else { throw SavedHistory.ReadError.tooLarge }
         try (data as Data).write(to: destination, options: .atomic)
     }
 
     func prune(now: Int) throws {
-        for (file, end) in try files() where end < now - Self.retention {
-            // Only remove files with the app's own naming scheme.
-            let stem = file.deletingPathExtension().lastPathComponent
-            guard UUID(uuidString: String(stem.suffix(36))) != nil else { continue }
-            try FileManager.default.removeItem(at: file)
+        for file in try HistoryFile.list(in: directory) {
+            guard let span = file.interval, Int(span.end.timeIntervalSince1970) - 300 < now - Self.retention
+                else { continue }
+            try FileManager.default.removeItem(at: file.url)
         }
     }
 
     func load(range: Range<Int>) throws -> (Timeline, Int) {
         var result: Timeline = [:]
         var failed = 0
-        for (file, end) in try files() where end >= range.lowerBound {
-            let fields = file.lastPathComponent.split(separator: "-")
-            guard fields.count >= 3, let start = Int(fields[1]), start < range.upperBound else { continue }
+        var sum = Bucket()
+        var written: UInt64 = 0
+        for file in try HistoryFile.list(in: directory) {
+            guard let span = file.interval, Int(span.end.timeIntervalSince1970) > range.lowerBound,
+                  Int(span.start.timeIntervalSince1970) < range.upperBound else { continue }
             do {
-                let contents = try (Data(contentsOf: file) as NSData).decompressed(using: .lzfse)
-                let part = try PropertyListDecoder().decode(Timeline.self, from: contents as Data)
-                for (time, value) in part where range.contains(time) {
+                let part = try SavedHistory.read(file.url).filter { range.contains($0.key) }
+                var batch = Bucket()
+                for value in part.values { batch.merge(value) }
+                guard sum.appendChecked(batch, written: &written) else { failed += 1; continue }
+                for (time, value) in part {
                     result[time, default: Bucket()].merge(value)
                 }
             } catch { failed += 1 }

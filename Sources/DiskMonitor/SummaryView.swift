@@ -41,7 +41,7 @@ struct SummaryView: View {
         }
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("磁碟寫入", systemImage: "internaldrive.fill").font(.headline)
+                Label("DiskWhisper", systemImage: "internaldrive.fill").font(.headline)
                 Spacer()
                 Text("最近 15 分鐘 · disk0").font(.callout).foregroundStyle(.secondary)
                 PreferencesButton(action: model.openSettings).buttonStyle(.plain)

@@ -82,6 +82,7 @@ struct Dashboard: View {
     @State private var showFilters = false
     @State private var historyMode: HistoryMode?
     @State private var hover: Int?
+    @State private var exportError: String?
 
     private var live: Bool { model.day == nil }
     private var color: Color { showProcesses ? sea : ink }
@@ -133,6 +134,9 @@ struct Dashboard: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
+        .alert("匯出失敗", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("好") { exportError = nil }
+        } message: { Text(exportError ?? "") }
         .sheet(item: $historyMode) { mode in HistoryPicker(model: model, mode: mode) }
     }
 
@@ -325,6 +329,12 @@ struct Dashboard: View {
                           systemImage: filters.advancedCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .popover(isPresented: $showFilters, arrowEdge: .top) { FilterPanel(filters: $filters) }
+                Button {
+                    do { try RankingCSV.save(rows, seconds: data.seconds) }
+                    catch { exportError = error.localizedDescription }
+                } label: { Image(systemName: "square.and.arrow.up") }
+                .disabled(rows.isEmpty)
+                .help("匯出目前時段與篩選後的排行為 CSV").accessibilityLabel("匯出 CSV")
                 if filters.active {
                     Button("清除") { filters = ProcessFilters() }.help("清除程序搜尋與篩選條件")
                 }

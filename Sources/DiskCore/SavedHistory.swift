@@ -17,10 +17,11 @@ public struct HistoryFile: Identifiable, Sendable {
             guard url.pathExtension.lowercased() == "dwm" else { return nil }
             let info = try url.resourceValues(forKeys: keys)
             guard info.isRegularFile == true else { return nil }
-            let fields = url.deletingPathExtension().lastPathComponent.split(separator: "-", maxSplits: 2)
+            let fields = url.deletingPathExtension().lastPathComponent.split(separator: "-", maxSplits: 2, omittingEmptySubsequences: false)
             var interval: DateInterval?
             if fields.count == 3, UUID(uuidString: String(fields[2])) != nil,
-               let start = Int(fields[1]), let end = Int(fields[0]), start >= 0, start <= end, end < 253402300500 {
+               let start = Int(fields[1]), let end = Int(fields[0]), start >= 0, start <= end, end < 253402300500,
+               url.lastPathComponent.hasPrefix("\(end)-\(start)-"), start % 300 == 0, end % 300 == 0 {
                 interval = DateInterval(start: Date(timeIntervalSince1970: Double(start)),
                                         end: Date(timeIntervalSince1970: Double(end + 300)))
             }
@@ -46,7 +47,10 @@ public struct SavedHistory {
                                 end: Date(timeIntervalSince1970: Double(last + 300)))
     }
 
-    private enum ReadError: LocalizedError {
+    static let maxEncoded = 16 * 1024 * 1024
+    static let maxDecoded = 2 * maxEncoded
+
+    enum ReadError: LocalizedError {
         case invalid, tooLarge
 
         var errorDescription: String? {
@@ -57,15 +61,15 @@ public struct SavedHistory {
         }
     }
 
-    // Bound decompression for files opened outside the app's history directory.
+    // Apply identical bounds to user-selected files and the local history.
     static func read(_ url: URL) throws -> Timeline {
-        let limit = 16 * 1024 * 1024
+        let limit = maxEncoded
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard info.isRegularFile == true else { throw ReadError.invalid }
         guard let size = info.fileSize, size <= limit else { throw ReadError.tooLarge }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard !data.isEmpty, data.count <= limit else { throw ReadError.invalid }
-        var capacity = min(2 * limit + 1, max(8192, data.count * 4))
+        var capacity = min(maxDecoded + 1, max(8192, data.count * 4))
         while true {
             var decoded = Data(count: capacity)
             let length = decoded.withUnsafeMutableBytes { output in
@@ -77,8 +81,8 @@ public struct SavedHistory {
             }
             guard length > 0 else { throw ReadError.invalid }
             if length == capacity {
-                guard capacity <= 2 * limit else { throw ReadError.tooLarge }
-                capacity = min(2 * limit + 1, capacity * 2)
+                guard capacity <= maxDecoded else { throw ReadError.tooLarge }
+                capacity = min(maxDecoded + 1, capacity * 2)
                 continue
             }
             decoded.count = length
@@ -185,15 +189,7 @@ public struct HistorySnapshot: Identifiable {
                 guard !keys.isEmpty else { continue }
                 var batch = Bucket()
                 for key in keys { if let value = parts[key] { batch.merge(value) } }
-                let written = batch.writers.values.reduce(UInt64(0)) { $0 + $1.bytes }
-                guard !writerTotal.addingReportingOverflow(written).overflow,
-                      !(sum.disk ?? 0).addingReportingOverflow(batch.disk ?? 0).overflow,
-                      !sum.monitor.addingReportingOverflow(batch.monitor).overflow else {
-                    skipped += 1
-                    continue
-                }
-                writerTotal += written
-                sum.merge(batch)
+                guard sum.appendChecked(batch, written: &writerTotal) else { skipped += 1; continue }
                 for time in keys {
                     let day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(time)))
                     if let part = parts[time] {
@@ -210,5 +206,19 @@ public struct HistorySnapshot: Identifiable {
         file = nil
         fileCount = count
         failed = skipped
+    }
+}
+
+extension Bucket {
+    // Individual archives are validated before merging. Reject sums that cannot
+    // be represented and leave room for the active day's pending samples.
+    mutating func appendChecked(_ batch: Bucket, written: inout UInt64) -> Bool {
+        let count = batch.writers.values.reduce(UInt64(0)) { $0 + $1.bytes }
+        let ceiling = UInt64.max / 2
+        guard count <= ceiling - written, (batch.disk ?? 0) <= ceiling - (disk ?? 0),
+              batch.monitor <= ceiling - monitor else { return false }
+        written += count
+        merge(batch)
+        return true
     }
 }

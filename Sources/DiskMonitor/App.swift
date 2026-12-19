@@ -122,8 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         model.openSettings = { [weak self] in self?.showSettings() }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let button = item.button
-        button?.image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "磁碟寫入監視器")
-        button?.toolTip = "磁碟寫入監視器 · 右鍵顯示選單"
+        button?.image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "DiskWhisper")
+        button?.toolTip = "DiskWhisper · 右鍵顯示選單"
         button?.target = self
         button?.action = #selector(statusClicked)
         button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -137,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let controller = NSHostingController(rootView: Dashboard(model: model))
         controller.sizingOptions = []
         window = NSWindow(contentViewController: controller)
-        window.title = "磁碟寫入監視器"
+        window.title = "DiskWhisper"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.setContentSize(NSSize(width: 850, height: 670))
         window.contentMinSize = NSSize(width: 740, height: 590)
@@ -218,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if settingsWindow == nil {
             let controller = NSHostingController(rootView: PreferencesView(model: model))
             let panel = NSWindow(contentViewController: controller)
-            panel.title = "監視器設定"
+            panel.title = "DiskWhisper 設定"
             panel.styleMask = [.titled, .closable]
             panel.isRestorable = false
             panel.isReleasedWhenClosed = false

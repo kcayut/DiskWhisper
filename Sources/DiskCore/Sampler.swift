@@ -77,7 +77,7 @@ final class Sampler {
     }
 
     private func name(_ id: Identity) -> String {
-        if id.pid == ownPID { return "Disk Usage Monitor" }
+        if id.pid == ownPID { return "DiskWhisper" }
         if let cached = names[id] { return cached }
         var text = [CChar](repeating: 0, count: 256)
         guard dm_name(id.pid, &text, 256) > 0 else { return "PID \(id.pid)" }

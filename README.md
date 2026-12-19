@@ -1,13 +1,13 @@
-# 磁碟寫入監視器 · Disk Usage Monitor
+# DiskWhisper · 磁碟寫入監視器
 
 在 macOS 14 以上使用選單列監視器，回查哪些程序持續寫入、哪些程序曾出現寫入尖峰。程式只在本機運作，不需要開啟「活動監視器」或使用管理員權限。
 
 ## 啟動
 
-已建置的版本可直接打開 `dist/Disk Usage Monitor.app`。要從原始碼建置並開啟，請在專案目錄執行
+已建置的版本可直接打開 `dist/DiskWhisper.app`。要從原始碼建置並開啟，請在專案目錄執行
 
 ```sh
-./scripts/build.sh && open "dist/Disk Usage Monitor.app"
+./scripts/build.sh && open "dist/DiskWhisper.app"
 ```
 
 需要 Swift 5.9 以上及 macOS SDK，建議安裝 Xcode。建置腳本只為本機 App 簽署，不會更改全域 Xcode 設定、安裝登入項目或發佈檔案。重新建置前，請先從監視器選單正常結束舊版。
@@ -86,3 +86,9 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
 測試使用暫存目錄驗證四種組合、記憶體資料隔離、持久化、過期清除、檔案損壞與存檔失敗。另包含本機 disk0、背景取樣與 SwiftUI 版面測試。版面測試需在有桌面工作階段的 Mac 上執行。
+
+## 匯出排行
+
+在詳細視窗選取時段、排序及篩選後，按篩選旁的匯出圖示。CSV 會依當下清單的順序保存原始位元組數、尖峰速率與 UTC 時間、活躍秒數、監控秒數和占比。文字以 UTF-8 儲存，可能被試算表當成公式的程序名稱會加上單引號。匯出檔由你選擇位置，不受 90 天清理機制管理。
+
+從舊版升級前請正常結束 Disk Usage Monitor，保留原有歷史目錄與偏好設定即可。
