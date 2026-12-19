@@ -20,7 +20,10 @@ private final class DashboardScroller: NSScroller {
 // than the SwiftUI document, and the process list retains its own vertical scroll.
 final class DashboardViewport: NSScrollView {
     static let initial = NSSize(width: 850, height: 670)
-    static let canvas = NSSize(width: 740, height: 630)
+    static let breakpoint: CGFloat = 760
+    static func requiredHeight(_ width: CGFloat) -> CGFloat {
+        width < breakpoint ? 650 : 630
+    }
     static let minimum = NSSize(width: 560, height: 400)
 
     init(model: Model) {
@@ -28,7 +31,6 @@ final class DashboardViewport: NSScrollView {
         borderType = .noBorder
         backgroundColor = .windowBackgroundColor
         scrollerStyle = .legacy
-        horizontalScroller = DashboardScroller(frame: NSRect(x: 0, y: 0, width: 100, height: 17))
         verticalScroller = DashboardScroller(frame: NSRect(x: 0, y: 0, width: 17, height: 100))
         let dashboard = NSHostingView(rootView: Dashboard(model: model))
         dashboard.sizingOptions = []
@@ -39,16 +41,11 @@ final class DashboardViewport: NSScrollView {
     override func layout() {
         super.layout()
         guard let documentView else { return }
-        // A non-overlay scroll bar uses space and can cause overflow on the other axis.
-        let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-        var horizontal = bounds.width < Self.canvas.width
-        var vertical = bounds.height < Self.canvas.height
-        if vertical { horizontal = bounds.width - width < Self.canvas.width }
-        if horizontal { vertical = bounds.height - width < Self.canvas.height }
-        if hasHorizontalScroller != horizontal { hasHorizontalScroller = horizontal }
+        // Decide from the full width first so a legacy bar cannot keep itself visible.
+        let vertical = bounds.height < Self.requiredHeight(bounds.width)
         if hasVerticalScroller != vertical { hasVerticalScroller = vertical }
-        let size = NSSize(width: max(Self.canvas.width, contentSize.width),
-                          height: max(Self.canvas.height, contentSize.height))
+        let size = NSSize(width: contentSize.width,
+                          height: max(Self.requiredHeight(contentSize.width), contentSize.height))
         if documentView.frame.size != size {
             documentView.setFrameSize(size)
             let visible = contentView.constrainBoundsRect(contentView.bounds)

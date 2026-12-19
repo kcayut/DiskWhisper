@@ -3,7 +3,7 @@ import XCTest
 @testable import DiskMonitor
 
 final class ViewportTests: XCTestCase {
-    @MainActor func testDetailsCanShrinkAndScrollToEveryEdge() throws {
+    @MainActor func testWidthTracksViewportAndVerticalScrollReachesFooter() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
@@ -32,9 +32,14 @@ final class ViewportTests: XCTestCase {
             XCTAssertEqual(scroll.verticalScroller?.isHidden == false && scroll.hasVerticalScroller, vertical)
         }
         resize(850, 670, horizontal: false, vertical: false)
-        resize(560, 740, horizontal: true, vertical: false)
+        resize(560, 650, horizontal: false, vertical: false)
+        resize(759, 600, horizontal: false, vertical: true)
+        XCTAssertEqual(document.bounds.height, 650)
+        resize(760, 650, horizontal: false, vertical: false)
+        resize(775, 400, horizontal: false, vertical: true)
+        XCTAssertEqual(document.bounds.height, DashboardViewport.requiredHeight(scroll.contentSize.width))
         resize(910, 400, horizontal: false, vertical: true)
-        resize(560, 400, horizontal: true, vertical: true)
+        resize(560, 400, horizontal: false, vertical: true)
         func capture(_ name: String) throws {
             guard let path = ProcessInfo.processInfo.environment["DISK_MONITOR_UX"] else { return }
             let bitmap = try XCTUnwrap(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds))
@@ -46,7 +51,8 @@ final class ViewportTests: XCTestCase {
         try capture("small-top")
         XCTAssertEqual(scroll.scrollerStyle, .legacy)
         XCTAssertTrue(document.isFlipped)
-        for bar in [try XCTUnwrap(scroll.horizontalScroller), try XCTUnwrap(scroll.verticalScroller)] {
+        do {
+            let bar = try XCTUnwrap(scroll.verticalScroller)
             XCTAssertTrue(bar.isEnabled)
             XCTAssertGreaterThan(bar.knobProportion, 0)
             XCTAssertLessThan(bar.knobProportion, 1)

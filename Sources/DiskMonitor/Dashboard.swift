@@ -15,8 +15,8 @@ private extension Bucket {
     var processBytes: UInt64 { writers.values.reduce(0) { $0 + $1.bytes } }
 }
 private extension View {
-    func panel() -> some View {
-        self.padding(16)
+    func panel(_ inset: CGFloat = 16) -> some View {
+        self.padding(inset)
             .background(.background, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.08)))
     }
@@ -75,6 +75,16 @@ struct PlotData {
 
 struct Dashboard: View {
     @ObservedObject var model: Model
+    var body: some View {
+        GeometryReader { geometry in
+            DashboardContent(model: model, compact: geometry.size.width < DashboardViewport.breakpoint)
+        }
+    }
+}
+
+private struct DashboardContent: View {
+    @ObservedObject var model: Model
+    let compact: Bool
     @State private var selection: Int?
     @State private var showProcesses = false
     @State private var groupApps = false
@@ -105,7 +115,7 @@ struct Dashboard: View {
             } else {
                 controls
             }
-            HStack(spacing: 12) {
+            HStack(spacing: compact ? 8 : 12) {
                 metric(deviceTitle(picked), "internaldrive.fill", bytes(value.disk), ink)
                     .help("只計入所選時段的有效取樣。沒有取樣或無法讀取時顯示 —。")
                 metric("可讀程序寫入", "square.stack.3d.up.fill", bytes(value.samples > 0 ? value.processBytes : nil), sea)
@@ -133,8 +143,8 @@ struct Dashboard: View {
             }
             footer
         }
-        .padding(18)
-        .frame(minWidth: DashboardViewport.canvas.width, minHeight: DashboardViewport.canvas.height)
+        .padding(compact ? 12 : 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
@@ -152,8 +162,15 @@ struct Dashboard: View {
     private var historyButtons: some View {
         HStack(spacing: 8) {
             Button { historyMode = .file } label: { Label("載入歷史紀錄", systemImage: "folder") }
+                .help("載入歷史紀錄")
             Button { historyMode = .statistics } label: { Label("歷史統計", systemImage: "chart.bar") }
+                .help("歷史統計")
         }.controlSize(.small)
+    }
+
+    @ViewBuilder private var historyActions: some View {
+        if compact { historyButtons.labelStyle(.iconOnly) } else { historyButtons }
+        PreferencesButton(action: model.openSettings)
     }
 
     private func historyHeader(_ snapshot: HistorySnapshot) -> some View {
@@ -169,8 +186,7 @@ struct Dashboard: View {
                         .help(snapshot.file?.lastPathComponent ?? "")
                 }
                 Spacer()
-                historyButtons
-                PreferencesButton(action: model.openSettings)
+                historyActions
                 Button("回到即時") { model.day = nil }.controlSize(.small).buttonStyle(.borderedProminent)
             }
             HStack(spacing: 14) {
@@ -209,9 +225,10 @@ struct Dashboard: View {
                     Text("按日查看").tag(false)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
                 Spacer()
-                Button("磁碟裝置") { showDrives = true }.controlSize(.small)
-                historyButtons
-                PreferencesButton(action: model.openSettings)
+                Button { showDrives = true } label: {
+                    if compact { Image(systemName: "internaldrive") } else { Text("磁碟裝置") }
+                }.controlSize(.small).help("磁碟裝置").accessibilityLabel("磁碟裝置")
+                historyActions
             }
             HStack(spacing: 10) {
                 if let day = model.day {
@@ -225,25 +242,34 @@ struct Dashboard: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Button(action: model.openSettings) {
-                    Text("\(model.detail.rawValue) · 每 \(Int(model.detail.interval)) 秒  /  \(model.storage.rawValue)")
-                        .foregroundStyle(.secondary).font(.callout)
-                }.buttonStyle(.plain).help("調整取樣頻率和儲存方式")
+                if !compact {
+                    Button(action: model.openSettings) {
+                        Text("\(model.detail.rawValue) · 每 \(Int(model.detail.interval)) 秒  /  \(model.storage.rawValue)")
+                            .foregroundStyle(.secondary).font(.callout)
+                    }.buttonStyle(.plain).help("調整取樣頻率和儲存方式")
+                }
             }.frame(height: 28)
         }
     }
 
     private func metric(_ title: String, _ icon: String, _ value: String, _ tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.title3).foregroundStyle(tint)
-                .frame(width: 36, height: 36).background(tint.opacity(0.12), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.callout).foregroundStyle(.secondary)
-                Text(value).font(.system(size: 23, weight: .semibold, design: .rounded))
+        HStack(spacing: 10) {
+            if !compact {
+                Image(systemName: icon).font(.title3).foregroundStyle(tint)
+                    .frame(width: 36, height: 36).background(tint.opacity(0.12), in: Circle())
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    if compact { Image(systemName: icon).foregroundStyle(tint) }
+                    Text(title).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.82)
+                }
+                Text(value).font(.system(size: compact ? 21 : 23, weight: .semibold, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
-            Spacer(minLength: 0)
-        }.panel()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(compact ? 12 : 16)
     }
 
     private func chart(_ data: PlotData) -> some View {
@@ -252,7 +278,9 @@ struct Dashboard: View {
         return VStack(spacing: 10) {
             HStack {
                 Text("寫入趨勢").font(.headline)
-                Text(data.step == 0 ? "每日" : data.step == 30 ? "每 30 秒" : data.step >= 3600 ? "每 \(data.step / 3600) 小時" : "每 \(data.step / 60) 分鐘").foregroundStyle(.secondary)
+                if !compact || focused == nil {
+                    Text(data.step == 0 ? "每日" : data.step == 30 ? "每 30 秒" : data.step >= 3600 ? "每 \(data.step / 3600) 小時" : "每 \(data.step / 60) 分鐘").foregroundStyle(.secondary)
+                }
                 Spacer()
                 if let focused {
                     Text("\(focused.label) 起  ·  \(bytes(amount(focused)))").monospacedDigit()
@@ -262,7 +290,7 @@ struct Dashboard: View {
                 Picker("資料來源", selection: $showProcesses) {
                     Text("裝置").tag(false)
                     Text("程序").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 128).controlSize(.small)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 150).controlSize(.small)
             }
             GeometryReader { geo in
                 ZStack {
@@ -330,51 +358,70 @@ struct Dashboard: View {
         let rows = filters.rows(in: data, order: order)
         let maxBytes = max(1, rows.map { $0.value.bytes }.max() ?? 0)
         return VStack(spacing: 9) {
-            HStack(spacing: 8) {
-                Picker("排行分組", selection: $groupApps) {
-                    Text("程序").tag(false)
-                    Text("App").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 100)
-                    .help("依執行檔所在的最外層 App 合併。無法辨識時及舊紀錄沿用程序名稱。")
-                if filters.active {
-                    Text("\(rows.count) / \(data.writers.count) · \(bytes(rows.reduce(0) { $0 + $1.value.bytes }))")
-                        .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                        .help("符合條件的程序數量、全部程序數量與篩選後的寫入量總和")
-                } else {
-                    Text("\(rows.count)").foregroundStyle(.secondary)
+            let layout = compact ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                HStack(spacing: 8) {
+                    Picker("排行分組", selection: $groupApps) {
+                        Text("程序").tag(false)
+                        Text("App").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 120)
+                        .help("依執行檔所在的最外層 App 合併。無法辨識時及舊紀錄沿用程序名稱。")
+                    if filters.active {
+                        Text("\(rows.count) / \(data.writers.count) · \(bytes(rows.reduce(0) { $0 + $1.value.bytes }))")
+                            .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                            .help("符合條件的程序數量、全部程序數量與篩選後的寫入量總和")
+                    } else {
+                        Text("\(rows.count)").foregroundStyle(.secondary)
+                    }
+                    if let picked {
+                        Button("取消時段") { selection = nil }.controlSize(.small).help(picked.label)
+                    }
+                    Spacer(minLength: 0)
+                    if compact {
+                        Menu {
+                            ForEach(ProcessOrder.Column.allCases, id: \.self) { column in
+                                Button(column.rawValue) { order.select(column) }
+                            }
+                        } label: {
+                            Label(order.column.rawValue, systemImage: "arrow.up.arrow.down")
+                        }.fixedSize()
+                        Button { order.ascending.toggle() } label: {
+                            Image(systemName: order.ascending ? "arrow.up" : "arrow.down")
+                        }.help("反向排序")
+                    }
                 }
-                if let picked {
-                    Button("取消時段") { selection = nil }.controlSize(.small).help(picked.label)
-                }
-                Spacer(minLength: 0)
-                TextField(groupApps ? "搜尋 App" : "搜尋程序", text: $filters.query)
-                    .textFieldStyle(.roundedBorder).frame(minWidth: 80, idealWidth: 135, maxWidth: 148)
-                    .help("可輸入多個關鍵字，以逗號分隔。")
-                Button {
-                    showFilters.toggle()
-                } label: {
-                    Label(filters.advancedCount > 0 ? "篩選 \(filters.advancedCount)" : "篩選",
-                          systemImage: filters.advancedCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                }
-                .popover(isPresented: $showFilters, arrowEdge: .top) { FilterPanel(filters: $filters) }
-                Button {
-                    do { try RankingCSV.save(rows, seconds: data.seconds) }
-                    catch { exportError = error.localizedDescription }
-                } label: { Image(systemName: "square.and.arrow.up") }
-                .disabled(rows.isEmpty)
-                .help("匯出目前時段與篩選後的排行為 CSV").accessibilityLabel("匯出 CSV")
-                if filters.active {
-                    Button("清除") { filters = ProcessFilters() }.help("清除程序搜尋與篩選條件")
+                HStack(spacing: 8) {
+                    TextField(groupApps ? "搜尋 App" : "搜尋程序", text: $filters.query)
+                        .textFieldStyle(.roundedBorder).frame(minWidth: 80, idealWidth: 135, maxWidth: compact ? .infinity : 148)
+                        .help("可輸入多個關鍵字，以逗號分隔。")
+                    Button {
+                        showFilters.toggle()
+                    } label: {
+                        Label(filters.advancedCount > 0 ? "篩選 \(filters.advancedCount)" : "篩選",
+                              systemImage: filters.advancedCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .popover(isPresented: $showFilters, arrowEdge: .top) { FilterPanel(filters: $filters) }
+                    Button {
+                        do { try RankingCSV.save(rows, seconds: data.seconds) }
+                        catch { exportError = error.localizedDescription }
+                    } label: { Image(systemName: "square.and.arrow.up") }
+                    .disabled(rows.isEmpty)
+                    .help("匯出目前時段與篩選後的排行為 CSV").accessibilityLabel("匯出 CSV")
+                    if filters.active {
+                        Button("清除") { filters = ProcessFilters() }.help("清除程序搜尋與篩選條件")
+                    }
                 }
             }
-            HStack {
-                heading(.name).frame(maxWidth: .infinity, alignment: .leading)
-                heading(.bytes).frame(width: 102, alignment: .trailing)
-                heading(.peak).frame(width: 114, alignment: .trailing)
-                heading(.time).frame(width: 100, alignment: .trailing)
-                heading(.activity).frame(width: 76, alignment: .trailing)
-                    .help("有觀察到寫入的取樣區間，占這段監控時間的比例。點選可排序。")
-            }.font(.callout)
+            if !compact {
+                HStack {
+                    heading(.name).frame(maxWidth: .infinity, alignment: .leading)
+                    heading(.bytes).frame(width: 102, alignment: .trailing)
+                    heading(.peak).frame(width: 114, alignment: .trailing)
+                    heading(.time).frame(width: 100, alignment: .trailing)
+                    heading(.activity).frame(width: 76, alignment: .trailing)
+                        .help("有觀察到寫入的取樣區間，占這段監控時間的比例。點選可排序。")
+                }.font(.callout)
+            }
             Divider()
             if rows.isEmpty {
                 Text(filters.error ?? (data.samples == 0 ? "這段時間尚無取樣資料" : filters.active ? "沒有符合條件的程序" : "這段時間尚未觀察到程序寫入"))
@@ -383,26 +430,35 @@ struct Dashboard: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(rows, id: \.key) { name, writer in
-                            HStack {
-                                Text(name).lineLimit(1).truncationMode(.middle).help(name)
-                                    .padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
-                                    .frame(height: 25).background(alignment: .leading) {
-                                        GeometryReader { size in
-                                            RoundedRectangle(cornerRadius: 5).fill(sea.opacity(0.13))
-                                                .frame(width: size.size.width * Double(writer.bytes) / Double(maxBytes))
+                            let rowLayout = compact ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout())
+                            rowLayout {
+                                HStack {
+                                    Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                                        .padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
+                                        .frame(height: 25).background(alignment: .leading) {
+                                            GeometryReader { size in
+                                                RoundedRectangle(cornerRadius: 5).fill(sea.opacity(0.13))
+                                                    .frame(width: size.size.width * Double(writer.bytes) / Double(maxBytes))
+                                            }
                                         }
-                                    }
-                                Text(bytes(writer.bytes)).frame(width: 102, alignment: .trailing)
-                                Text(bytes(UInt64(writer.peak)) + "/s").frame(width: 114, alignment: .trailing)
-                                Text(model.snapshot != nil
-                                     ? writer.peakTime.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
-                                     : writer.peakTime.formatted(date: .omitted, time: .standard))
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                                    .help(writer.peakTime.formatted(date: .numeric, time: .standard))
-                                    .frame(width: 100, alignment: .trailing)
-                                Text((data.seconds > 0 ? min(1, writer.active / data.seconds) : 0).formatted(.percent.precision(.fractionLength(0))))
-                                    .frame(width: 76, alignment: .trailing)
-                            }.monospacedDigit().frame(height: 32)
+                                    Text(bytes(writer.bytes)).frame(width: 102, alignment: .trailing)
+                                }
+                                HStack(spacing: 8) {
+                                    if compact { Text("取樣尖峰") }
+                                    Text(bytes(UInt64(writer.peak)) + "/s").frame(width: compact ? nil : 114, alignment: .trailing)
+                                    Text(model.snapshot != nil
+                                         ? writer.peakTime.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
+                                         : writer.peakTime.formatted(date: .omitted, time: .standard))
+                                        .lineLimit(1).minimumScaleFactor(0.75)
+                                        .help(writer.peakTime.formatted(date: .numeric, time: .standard))
+                                        .frame(width: compact ? nil : 100, alignment: .trailing)
+                                    if compact { Spacer(); Text("活躍占比") }
+                                    Text((data.seconds > 0 ? min(1, writer.active / data.seconds) : 0).formatted(.percent.precision(.fractionLength(0))))
+                                        .frame(width: compact ? nil : 76, alignment: .trailing)
+                                }
+                                .font(compact ? .callout : .body)
+                                .foregroundStyle(compact ? Color.secondary : Color.primary)
+                            }.monospacedDigit().frame(height: compact ? 54 : 32)
                             .contentShape(Rectangle())
                             .contextMenu {
                                 if model.snapshot == nil && live && !groupApps {
@@ -427,12 +483,12 @@ struct Dashboard: View {
             } else if let report = model.report {
                 Circle().fill(report.readable > 0 ? sea : .orange).frame(width: 7, height: 7)
                 Text("可讀程序 \(report.readable) / \(report.listed)")
-                Text("·  更新於 \(report.timestamp.formatted(date: .omitted, time: .standard))")
+                if !compact || (report.deviceAvailable && !report.pending) { Text("·  更新於 \(report.timestamp.formatted(date: .omitted, time: .standard))") }
                 if !report.deviceAvailable { Text("·  disk0 無法讀取").foregroundStyle(.orange) }
                 if report.pending { Text("·  等待批次存檔") }
             } else { Text("讀取中…") }
             Spacer()
-            Text("關閉視窗後仍會取樣")
+            if !compact { Text("關閉視窗後仍會取樣") }
             Button("結束監視器") { NSApp.terminate(nil) }.controlSize(.small).keyboardShortcut("q")
         }.font(.callout).foregroundStyle(.secondary)
     }
