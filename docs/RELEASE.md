@@ -29,3 +29,17 @@ SIGNING_IDENTITY='Developer ID Application: 開發者名稱 (團隊代碼)' NOTA
 - 從 0.5 或 RC 1 升級前先保存、正常結束並備份歷史。確認模式、存檔及日期統計不變。需要回復時先正常結束新版，再打開原程式。兩個版本共用資料目錄，避免同時執行。
 - 實測外接磁碟插拔、睡眠喚醒與跨日。對照磁碟計數器和程序歸屬，記錄工作負載與資料缺口。確認長時間低寫入模式的資源消耗及平衡模式批次檔案大小。
 - 以獨立通道核對 SHA-256。交付前確認正式下載頁、隱私說明、開發者聯絡方式及授權條款。
+
+## 重建 README 截圖
+
+在專案根目錄執行以下指令。測試以範例資料渲染原生 macOS 視圖，包含三種語言、淺色與深色、小視窗、設定和關於頁。輸出資料夾與實機取樣測試分開，請只選取已檢查的範例圖片加入文件。
+
+```sh
+mkdir -p .build/DiskMonitor.iconset .build/showcase
+swift scripts/icon.swift .build/DiskMonitor.iconset
+DISKWHISPER_SCREENSHOTS="$PWD/.build/showcase" ./scripts/test.sh --filter ShowcaseTests
+```
+
+- 檢查 543 點可用寬度、560 點窄版、760 點臨界寬度與寬版。確認搜尋、排序、儲存及回到即時都能使用。
+- 以測試帳號切換歷史位置，確認原檔未搬移、退出詢問可取消，以及重新啟動保留語言和資料夾。
+- 確認 App 封裝含有四個本機圖示。核對「關於」所列連結與會員編號，驗收不需要付款。
