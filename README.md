@@ -4,7 +4,7 @@
 
 **1.0.0 RC 3 · Rust 核心內部測試版**　Apple Silicon 與 Intel 通用建置，尚未經 Developer ID 簽署及 Apple 公證。若從瀏覽器下載時受 Gatekeeper 阻擋，建議使用下方的本機建置方式。請勿關閉系統安全設定。
 
-[候選版下載與校驗](releases/) · [Rust 核心](RustCore/README.md) · [操作畫面](#操作畫面) · [隱私說明](docs/PRIVACY.md) · [建置與發行驗收](docs/RELEASE.md)
+[候選版下載與校驗](releases/v1.0.0-rc.3/) · [Rust 核心](RustCore/README.md) · [操作畫面](#操作畫面) · [隱私說明](docs/PRIVACY.md) · [建置與發行驗收](docs/RELEASE.md)
 
 ## 啟動
 
