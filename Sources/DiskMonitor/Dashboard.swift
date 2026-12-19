@@ -81,6 +81,8 @@ struct Dashboard: View {
     @State private var order = ProcessOrder()
     @State private var filters = ProcessFilters()
     @State private var showFilters = false
+    @State private var showDrives = false
+    @State private var showWeek = false
     @State private var historyMode: HistoryMode?
     @State private var hover: Int?
     @State private var exportError: String?
@@ -138,6 +140,10 @@ struct Dashboard: View {
         .alert("匯出失敗", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("好") { exportError = nil }
         } message: { Text(exportError ?? "") }
+        .sheet(isPresented: $showDrives) { DrivesView() }
+        .sheet(isPresented: $showWeek) {
+            if let snapshot = model.snapshot { WeeklyReport(snapshot: snapshot) }
+        }
         .sheet(item: $historyMode) { mode in HistoryPicker(model: model, mode: mode) }
     }
 
@@ -177,7 +183,11 @@ struct Dashboard: View {
                     Text("一般取樣 \(snapshot.total.samples - snapshot.total.detailed) 次 · 詳細取樣 \(snapshot.total.detailed) 次")
                 }
                 Spacer()
-                Text("寫入程序 \(snapshot.total.writers.count) 個")
+                if snapshot.file == nil && snapshot.dates.count == 7 {
+                    Button("七日週報") { showWeek = true }.controlSize(.small)
+                } else {
+                    Text("寫入程序 \(snapshot.total.writers.count) 個")
+                }
             }.font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -191,6 +201,7 @@ struct Dashboard: View {
                     Text("按日查看").tag(false)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
                 Spacer()
+                Button("磁碟裝置") { showDrives = true }.controlSize(.small)
                 historyButtons
                 PreferencesButton(action: model.openSettings)
             }

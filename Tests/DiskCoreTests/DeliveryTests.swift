@@ -107,3 +107,47 @@ extension DeliveryTests {
         XCTAssertEqual(new.grouped.writers["Editor"]?.bytes, 62)
     }
 }
+
+extension DeliveryTests {
+    func testDeviceChangeNeverCrossesReconnectionOrReset() throws {
+        let old = DriveReading(number: 5, id: 90, count: 20)
+        XCTAssertNil(old.change(since: nil))
+        XCTAssertNil(DriveReading(number: 5, id: 91, count: 25).change(since: old))
+        XCTAssertNil(DriveReading(number: 5, id: 90, count: 2).change(since: old))
+        XCTAssertEqual(DriveReading(number: 5, id: 90, count: 25).change(since: old), 5)
+        let readings = DriveReading.read()
+        print("Readable drives", readings.map(\.number))
+        XCTAssertTrue(readings.contains { $0.number == 0 })
+    }
+
+    func testSMARTMissingDataIsNotAHealthyReading() throws {
+        XCTAssertThrowsError(try SSDHealth(data: Data("{}".utf8)))
+        let json = #"{"smart_status":{"passed":false},"nvme_smart_health_information_log":{"percentage_used":102}}"#
+        let health = try SSDHealth(data: Data(json.utf8))
+        XCTAssertEqual(health.passed, false)
+        XCTAssertEqual(health.used, 102)
+        XCTAssertNil(health.temperature)
+        if ProcessInfo.processInfo.environment["DISKWHISPER_TEST_SMART"] == "1" {
+            let live = try SSDHealth.read()
+            XCTAssertNotNil(live.passed)
+            print("SMART live read successful")
+        }
+    }
+
+    @MainActor func testWeeklyReportUsesOnlyRecordedDays() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var value = Bucket()
+        value.disk = 300
+        value.samples = 1
+        value.seconds = 5
+        let now = Date()
+        try Archive(directory: root).save([Int(now.timeIntervalSince1970) / 300 * 300: value])
+        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -6, to: now))
+        let snapshot = try HistorySnapshot(directory: root, from: start, through: now)
+        let text = WeeklyReport.text(for: snapshot)
+        XCTAssertTrue(text.contains("1 / 7"))
+        XCTAssertTrue(text.contains("日均 300 B"))
+        XCTAssertEqual(text.components(separatedBy: "—    監控").count - 1, 6)
+    }
+}
