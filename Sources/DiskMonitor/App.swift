@@ -20,11 +20,25 @@ enum App {
 }
 
 final class Model: ObservableObject {
+    @Published var language: AppLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: "language")
+            languageChanged()
+        }
+    }
+    var languageChanged: () -> Void = {}
+    var openAbout: () -> Void = {}
+    private var tr: AppLanguage { language }
     @Published private(set) var detail: Detail
     @Published private(set) var storage: Storage
     @Published private(set) var report: Report?
-    @Published var error: String?
-    @Published var saved: String?
+    @Published private var failure: (key: String, reason: String)?
+    @Published private var lastSave: (date: Date, wrote: Bool)?
+    var error: String? { failure.map { tr($0.key, $0.reason) } }
+    var saved: String? {
+        guard let lastSave else { return nil }
+        return lastSave.wrote ? tr("已儲存 ") + lastSave.date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: tr.locale)) : tr("沒有新紀錄")
+    }
     @Published var saveMemoryOnExit: Bool {
         didSet { defaults.set(saveMemoryOnExit, forKey: "saveMemoryOnExit") }
     }
@@ -53,6 +67,7 @@ final class Model: ObservableObject {
 
     init(directory: URL = URL.applicationSupportDirectory.appending(path: "DiskUsageMonitor/History"),
          defaults: UserDefaults = .standard) {
+        language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .zh
         historyDirectory = directory
         self.defaults = defaults
         budgetGB = defaults.integer(forKey: "budgetGB")
@@ -78,9 +93,9 @@ final class Model: ObservableObject {
             self.storage = storage
             defaults.set(detail.rawValue, forKey: "detail")
             defaults.set(storage.rawValue, forKey: "storage")
-            error = nil
+            failure = nil
         } catch {
-            self.error = "平衡模式尚有資料無法存檔，已保留原設定。\(error.localizedDescription)"
+            failure = ("平衡模式尚有資料無法存檔，已保留原設定。{0}", error.localizedDescription)
         }
     }
 
@@ -122,11 +137,11 @@ final class Model: ObservableObject {
     func saveNow() {
         do {
             let wrote = try recorder.saveNow()
-            saved = wrote ? "已儲存 " + Date().formatted(date: .omitted, time: .standard) : "沒有新紀錄"
-            error = nil
+            lastSave = (Date(), wrote)
+            failure = nil
         } catch {
-            saved = nil
-            self.error = "無法儲存，紀錄仍保留在記憶體。\(error.localizedDescription)"
+            lastSave = nil
+            failure = ("無法儲存，紀錄仍保留在記憶體。{0}", error.localizedDescription)
         }
     }
 
@@ -134,6 +149,8 @@ final class Model: ObservableObject {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+    private var tr: AppLanguage { model.language }
+    private(set) var aboutWindow: NSWindow?
     private var item: NSStatusItem!
     let popover = NSPopover()
     private var fallbackAnchor: NSPanel?
@@ -143,15 +160,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = Model()
+        model.openAbout = { [weak self] in self?.showAbout() }
+        model.languageChanged = { [weak self] in
+            guard let self else { return }
+            self.model.indicate(self.model.status.warning)
+            self.settingsWindow?.title = self.tr("DiskWhisper 設定")
+            self.aboutWindow?.title = self.tr("關於 DiskWhisper")
+        }
         model.openSettings = { [weak self] in self?.showSettings() }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let button = item.button
         button?.image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "DiskWhisper")
-        button?.toolTip = "DiskWhisper · 右鍵顯示選單"
-        model.indicate = { [weak button] warning in
+        button?.toolTip = tr("DiskWhisper · 右鍵顯示選單")
+        model.indicate = { [weak button, weak model] warning in
+            guard let tr = model?.language else { return }
             button?.image = NSImage(systemSymbolName: warning ? "exclamationmark.triangle.fill" : "internaldrive",
-                                    accessibilityDescription: warning ? "DiskWhisper 寫入提醒" : "DiskWhisper")
-            button?.toolTip = warning ? "DiskWhisper · 已達寫入門檻，按一下查看" : "DiskWhisper · 右鍵顯示選單"
+                                    accessibilityDescription: warning ? tr("DiskWhisper 寫入提醒") : "DiskWhisper")
+            button?.toolTip = warning ? tr("DiskWhisper · 已達寫入門檻，按一下查看") : tr("DiskWhisper · 右鍵顯示選單")
         }
         button?.target = self
         button?.action = #selector(statusClicked)
@@ -186,10 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             popover.close()
             let menu = NSMenu()
-            menu.addItem(withTitle: "查看詳細資料", action: #selector(show), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "設定…", action: #selector(showSettings), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: tr("查看詳細資料"), action: #selector(show), keyEquivalent: "").target = self
+            menu.addItem(withTitle: tr("設定…"), action: #selector(showSettings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "結束監視器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            menu.addItem(withTitle: tr("結束監視器"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             item.menu = menu
             item.button?.performClick(nil)
             item.menu = nil
@@ -248,12 +273,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         fallbackAnchor = nil
     }
 
+    @objc func showAbout() {
+        popover.close()
+        if aboutWindow == nil {
+            let panel = NSWindow(contentViewController: NSHostingController(rootView: AboutView(model: model)))
+            panel.title = tr("關於 DiskWhisper")
+            panel.styleMask = [.titled, .closable]
+            panel.isRestorable = false
+            panel.isReleasedWhenClosed = false
+            panel.center()
+            aboutWindow = panel
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        aboutWindow?.makeKeyAndOrderFront(nil)
+    }
+
     @objc func showSettings() {
         popover.close()
         if settingsWindow == nil {
             let controller = NSHostingController(rootView: PreferencesView(model: model))
             let panel = NSWindow(contentViewController: controller)
-            panel.title = "DiskWhisper 設定"
+            panel.title = tr("DiskWhisper 設定")
             panel.styleMask = [.titled, .closable]
             panel.isRestorable = false
             panel.isReleasedWhenClosed = false
@@ -293,10 +333,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return .terminateNow
         } catch {
             let alert = NSAlert()
-            alert.messageText = "尚有未儲存的寫入紀錄"
+            alert.messageText = tr("尚有未儲存的寫入紀錄")
             alert.informativeText = error.localizedDescription
-            alert.addButton(withTitle: "取消結束")
-            alert.addButton(withTitle: "捨棄並結束")
+            alert.addButton(withTitle: tr("取消結束"))
+            alert.addButton(withTitle: tr("捨棄並結束"))
             return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
         }
     }

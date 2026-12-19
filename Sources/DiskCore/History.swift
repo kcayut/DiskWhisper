@@ -53,8 +53,8 @@ final class History {
     private var cachedRange: Range<Int>?
     private var cached: Timeline = [:]
     private var nextCleanup = 0
-    private(set) var warning: String?
-    private(set) var readWarning: String?
+    private(set) var warning: HistoryWarning?
+    private(set) var readWarning: HistoryWarning?
 
     init(storage: Storage, archive: Archive, now: Int) {
         self.storage = storage
@@ -100,7 +100,7 @@ final class History {
         do {
             try archive.save(batch)
         } catch {
-            warning = "存檔失敗，將保留待存資料。\(error.localizedDescription)"
+            warning = .save(error.localizedDescription)
             throw error
         }
         dw_history_saved(core, Int64(now), includeMemory)
@@ -110,7 +110,7 @@ final class History {
             do {
                 try archive.prune(now: now)
                 nextCleanup = now + 86400
-            } catch { warning = "無法清理舊紀錄。\(error.localizedDescription)" }
+            } catch { warning = .cleanup(error.localizedDescription) }
         }
         return true
     }
@@ -138,10 +138,10 @@ final class History {
             do {
                 let (saved, failures) = try archive.load(range: range)
                 cached = saved
-                readWarning = failures == 0 ? nil : "無法讀取 \(failures) 個歷史檔案，統計可能不完整。"
+                readWarning = failures == 0 ? nil : .unreadable(failures)
             } catch {
                 cached = [:]
-                readWarning = "無法讀取歷史目錄。\(error.localizedDescription)"
+                readWarning = .directory(error.localizedDescription)
             }
             cachedRange = range
         }
@@ -151,4 +151,8 @@ final class History {
         }
         return result
     }
+}
+
+public enum HistoryWarning {
+    case save(String), cleanup(String), unreadable(Int), directory(String), truncated
 }

@@ -2,6 +2,7 @@ import SwiftUI
 import DiskCore
 
 struct DrivesView: View {
+    @Environment(\.appLanguage) private var tr
     @Environment(\.dismiss) private var dismiss
     @State private var baseline: [UInt64: DriveReading] = [:]
     @State private var current: [DriveReading] = []
@@ -12,19 +13,19 @@ struct DrivesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("磁碟裝置", systemImage: "externaldrive").font(.title2.bold())
+                Label(tr("磁碟裝置"), systemImage: "externaldrive").font(.title2.bold())
                 Spacer()
-                Button("重新計算") { baseline = [:]; update() }
+                Button(tr("重新計算")) { baseline = [:]; update() }
             }
-            Text("從開啟面板或接上裝置開始計算，每 2 秒更新。只顯示能讀取計數的實體裝置，不寫入歷史。")
+            Text(tr("從開啟面板或接上裝置開始計算，每 2 秒更新。只顯示能讀取計數的實體裝置，不寫入歷史。"))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 8) {
-                    if current.isEmpty { Text("沒有可讀的裝置").foregroundStyle(.secondary) }
+                    if current.isEmpty { Text(tr("沒有可讀的裝置")).foregroundStyle(.secondary) }
                     ForEach(current) { drive in
                         HStack {
                             Label("disk\(drive.number)", systemImage: "internaldrive")
-                            if drive.number == 0 { Text("主畫面").foregroundStyle(.secondary).font(.caption) }
+                            if drive.number == 0 { Text(tr("主畫面")).foregroundStyle(.secondary).font(.caption) }
                             Spacer()
                             Text(bytes(drive.change(since: baseline[drive.id]))).monospacedDigit()
                         }.padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
@@ -36,7 +37,7 @@ struct DrivesView: View {
                 Text("disk0 · S.M.A.R.T.").font(.headline)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button("讀取健康資訊") {
+                Button(tr("讀取健康資訊")) {
                     busy = true
                     failure = false
                     health = nil
@@ -49,21 +50,21 @@ struct DrivesView: View {
             }
             if let health {
                 HStack {
-                    Text(health.passed.map { $0 ? "通過" : "警告" } ?? "狀態未知")
+                    Text(health.passed.map { $0 ? tr("通過") : tr("警告") } ?? tr("狀態未知"))
                         .foregroundStyle(health.passed == false ? Color.orange : Color.primary)
                     Spacer()
-                    Text("耗用 \(health.used.map { "\($0)%" } ?? "—")")
-                    Text("備用空間 \(health.spare.map { "\($0)%" } ?? "—")")
-                    Text(health.temperature.map { "\($0) °C" } ?? "溫度未知")
+                    Text(tr("耗用 {0}", health.used.map { "\($0)%" } ?? "—"))
+                    Text(tr("備用空間 {0}", health.spare.map { "\($0)%" } ?? "—"))
+                    Text(health.temperature.map { "\($0) °C" } ?? tr("溫度未知"))
                 }.monospacedDigit()
             }
-            if failure { Text("無法讀取，請確認裝置支援及讀取權限。").foregroundStyle(.orange) }
-            Text(SSDHealth.tool.map { "按下按鈕才會執行 \($0)。耗用率是裝置估計值，可能超過 100%。" }
-                 ?? "如需健康資訊，請另外安裝 smartmontools。其他監控功能不受影響。")
+            if failure { Text(tr("無法讀取，請確認裝置支援及讀取權限。")).foregroundStyle(.orange) }
+            Text(SSDHealth.tool.map { tr("按下按鈕才會執行 {0}。耗用率是裝置估計值，可能超過 100%。", $0) }
+                 ?? tr("如需健康資訊，請另外安裝 smartmontools。其他監控功能不受影響。"))
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("完成")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }.padding(20).frame(width: 460)
         .task {

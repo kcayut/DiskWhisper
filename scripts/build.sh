@@ -32,6 +32,7 @@ bundle="$stage/DiskWhisper.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$stage/DiskMonitor.iconset" dist
 swift scripts/icon.swift "$stage/DiskMonitor.iconset"
 iconutil -c icns "$stage/DiskMonitor.iconset" -o "$bundle/Contents/Resources/DiskMonitor.icns"
+cp -R docs/images/support "$bundle/Contents/Resources/Support"
 cp Info.plist "$bundle/Contents/"
 if [[ "${1:-local}" == distribution ]]; then
     plutil -remove DWChannel "$bundle/Contents/Info.plist"
