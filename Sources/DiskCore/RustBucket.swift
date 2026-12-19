@@ -36,3 +36,25 @@ final class RustBucket {
 
     var value: Bucket { Self.decode(handle) }
 }
+
+extension RustBucket {
+    convenience init(_ value: Bucket) {
+        let totals = DWTotals(disk: value.disk ?? 0, monitor: value.monitor, seconds: value.seconds,
+                              samples: UInt64(value.samples), detailed: UInt64(value.detailed),
+                              has_disk: value.disk != nil)
+        self.init(owned: dw_bucket_new(totals))
+        func insert(_ writers: [String: Writer], grouped: Bool) {
+            for (name, writer) in writers {
+                var key = name
+                key.withUTF8 { buffer in
+                    dw_bucket_put(handle, grouped, buffer.baseAddress, buffer.count,
+                                  DWWriter(bytes: writer.bytes, peak: writer.peak,
+                                           peak_time: writer.peakTime.timeIntervalSinceReferenceDate,
+                                           active: writer.active))
+                }
+            }
+        }
+        insert(value.writers, grouped: false)
+        if let apps = value.applications { insert(apps, grouped: true) }
+    }
+}

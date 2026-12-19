@@ -40,3 +40,19 @@ typedef void (*DWRow)(void *, bool, const uint8_t *, size_t, DWWriter);
 void dw_rows(const DWBucket *, void *, DWRow);
 void dw_bucket_merge(DWBucket *target, const DWBucket *source);
 void dw_bucket_free(DWBucket *);
+
+DWBucket *dw_bucket_new(DWTotals);
+void dw_bucket_put(DWBucket *, bool, const uint8_t *, size_t, DWWriter);
+
+typedef struct DWHistory DWHistory;
+// The callback borrows each bucket only until return. Do not mutate history in a callback.
+typedef void (*DWVisit)(void *, int64_t, const DWBucket *);
+DWHistory *dw_history_new(bool balanced, int64_t now);
+void dw_history_free(DWHistory *);
+void dw_history_configure(DWHistory *, bool balanced, int64_t now);
+bool dw_history_add(DWHistory *, const DWBucket *, int64_t now);
+void dw_history_saved(DWHistory *, int64_t now, bool include_memory);
+bool dw_history_pending(const DWHistory *);
+bool dw_history_truncated(const DWHistory *);
+void dw_history_live(const DWHistory *, int64_t now, void *, DWVisit);
+void dw_history_batch(const DWHistory *, int64_t now, bool include_memory, int64_t from, int64_t until, void *, DWVisit);

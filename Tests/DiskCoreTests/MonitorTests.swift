@@ -91,12 +91,13 @@ extension MonitorTests {
             let history = History(storage: .balanced, archive: archive, now: 0)
             history.add(Bucket(), now: 1800)
             XCTAssertNotNil(history.warning)
-            XCTAssertEqual(history.pending.count, 1)
+            XCTAssertTrue(history.hasPending)
+            XCTAssertEqual(history.unsavedKeys(now: 1800).count, 1)
             XCTAssertThrowsError(try history.change(to: .memory, now: 1801))
             XCTAssertEqual(history.storage, .balanced)
             try FileManager.default.removeItem(at: archive.directory)
             try history.flush(now: 1802)
-            XCTAssertTrue(history.pending.isEmpty)
+            XCTAssertFalse(history.hasPending)
             XCTAssertNil(history.warning)
         }
     }

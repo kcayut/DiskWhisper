@@ -1,3 +1,4 @@
+import CDisk
 import Foundation
 
 public struct Report {
@@ -72,9 +73,14 @@ public final class Recorder {
 
     private func sample() {
         let current = sampler.read()
-        if let last = previous, let delta = sampler.delta(from: last, to: current, detail: detail) {
+        if let last = previous, let delta = sampler.sample(from: last, to: current, detail: detail) {
             history.add(delta, now: Int(current.time.timeIntervalSince1970))
-            evaluate(at: current.time, sample: delta)
+            // Only the device counters cross back to Swift for the optional warning.
+            let totals = dw_totals(delta.handle)
+            var reading = Bucket()
+            reading.disk = totals.has_disk ? totals.disk : nil
+            reading.seconds = totals.seconds
+            evaluate(at: current.time, sample: reading)
         } else {
             evaluate(at: current.time, sample: nil)
         }
@@ -109,7 +115,7 @@ public final class Recorder {
             let warning = history.truncated ? "待存資料已達上限，部分紀錄已捨棄。" : history.warning ?? dayWarning
             return Report(timestamp: current.time, day: day, listed: current.listed,
                           readable: current.entries.count, deviceAvailable: current.diskID != nil,
-                          warning: warning, timeline: timeline, pending: !history.pending.isEmpty)
+                          warning: warning, timeline: timeline, pending: history.hasPending)
         }
         if let summary {
             let snapshot = report(recent)

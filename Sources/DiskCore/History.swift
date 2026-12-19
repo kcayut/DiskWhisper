@@ -1,3 +1,4 @@
+import CDisk
 import Foundation
 
 typealias Timeline = [Int: Bucket]
@@ -53,63 +54,59 @@ struct Archive {
 final class History {
     let archive: Archive
     private(set) var storage: Storage
-    private(set) var pending: Timeline = [:]
-    private var memory: Timeline = [:]
-    private var live: Timeline = [:]
+    private let core: OpaquePointer
+    var hasPending: Bool { dw_history_pending(core) }
+    var truncated: Bool { dw_history_truncated(core) }
     private var cachedRange: Range<Int>?
     private var cached: Timeline = [:]
-    private var nextSave: Int
     private var nextCleanup = 0
-    private var nextSweep = 0
     private(set) var warning: String?
     private(set) var readWarning: String?
-    private(set) var truncated = false
 
     init(storage: Storage, archive: Archive, now: Int) {
         self.storage = storage
         self.archive = archive
-        nextSave = now + 1800
+        core = dw_history_new(storage == .balanced, Int64(now))
     }
+
+    deinit { dw_history_free(core) }
 
     func change(to mode: Storage, now: Int) throws {
         guard mode != storage else { return }
         if storage == .balanced { try flush(now: now) }
+        dw_history_configure(core, mode == .balanced, Int64(now))
         storage = mode
-        nextSave = now + 1800
     }
 
     func add(_ value: Bucket, now: Int) {
-        let key = now / 300 * 300
-        live[now, default: Bucket()].merge(value)
-        if storage == .memory {
-            memory[key, default: Bucket()].merge(value)
-        } else {
-            pending[key, default: Bucket()].merge(value)
-            if now >= nextSave {
-                do { try flush(now: now) }
-                catch { nextSave = now + 1800 }
-            }
-        }
-        if now >= nextSweep || now < nextSweep - 30 {
-            live = live.filter { $0.key > now - 900 && $0.key <= now }
-            memory = memory.filter { $0.key > now - 86400 && $0.key <= now }
-            nextSweep = now + 30
-        }
-        if pending.count > 288, let oldest = pending.keys.min() {
-            pending.removeValue(forKey: oldest)
-            truncated = true
+        add(RustBucket(value), now: now)
+    }
+
+    func add(_ value: RustBucket, now: Int) {
+        if dw_history_add(core, value.handle, Int64(now)) {
+            // Failure keeps the Rust batch intact. flush records the warning.
+            _ = try? flush(now: now)
         }
     }
 
-    // Only an explicit save or an opted-in exit may include RAM-only intervals.
+    private static let collect: DWVisit = { raw, stamp, bucket in
+        guard let raw, let bucket else { return }
+        raw.assumingMemoryBound(to: Timeline.self).pointee[Int(stamp)] = RustBucket.decode(bucket)
+    }
+
+    private func batch(now: Int, includeMemory: Bool, range: Range<Int> = Int.min..<Int.max) -> Timeline {
+        var values: Timeline = [:]
+        withUnsafeMutablePointer(to: &values) { destination in
+            dw_history_batch(core, Int64(now), includeMemory, Int64(range.lowerBound), Int64(range.upperBound),
+                             destination, Self.collect)
+        }
+        return values
+    }
+
+    // Both calls run on Recorder's serial queue. No additions can race the acknowledgement.
     @discardableResult
     func flush(now: Int, includeMemory: Bool = false) throws -> Bool {
-        var batch = pending
-        if includeMemory {
-            for (time, bucket) in memory where time > now - 86400 {
-                batch[time, default: Bucket()].merge(bucket)
-            }
-        }
+        let batch = batch(now: now, includeMemory: includeMemory)
         guard !batch.isEmpty else { return false }
         do {
             try archive.save(batch)
@@ -117,10 +114,8 @@ final class History {
             warning = "存檔失敗，將保留待存資料。\(error.localizedDescription)"
             throw error
         }
-        if includeMemory { memory.removeAll() }
-        pending.removeAll()
+        dw_history_saved(core, Int64(now), includeMemory)
         cachedRange = nil
-        nextSave = now + 1800
         warning = nil
         if now >= nextCleanup {
             do {
@@ -132,11 +127,21 @@ final class History {
     }
 
     func unsavedKeys(now: Int) -> Set<Int> {
-        Set(memory.keys.filter { $0 > now - 86400 && $0 <= now }).union(pending.keys)
+        var keys = Set<Int>()
+        withUnsafeMutablePointer(to: &keys) { destination in
+            dw_history_batch(core, Int64(now), true, Int64.min, Int64.max, destination) { raw, stamp, _ in
+                _ = raw?.assumingMemoryBound(to: Set<Int>.self).pointee.insert(Int(stamp))
+            }
+        }
+        return keys
     }
 
     func recent(now: Int) -> Timeline {
-        live.filter { $0.key > now - 900 && $0.key <= now }
+        var values: Timeline = [:]
+        withUnsafeMutablePointer(to: &values) { destination in
+            dw_history_live(core, Int64(now), destination, Self.collect)
+        }
+        return values
     }
 
     func day(_ range: Range<Int>, now: Int) -> Timeline {
@@ -152,10 +157,7 @@ final class History {
             cachedRange = range
         }
         var result = cached
-        for (time, value) in memory where range.contains(time) && time > now - 86400 {
-            result[time, default: Bucket()].merge(value)
-        }
-        for (time, value) in pending where range.contains(time) {
+        for (time, value) in batch(now: now, includeMemory: true, range: range) {
             result[time, default: Bucket()].merge(value)
         }
         return result

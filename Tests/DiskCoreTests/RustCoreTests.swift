@@ -38,3 +38,39 @@ final class RustCoreTests: XCTestCase {
         XCTAssertEqual(b.detailed, 2)
     }
 }
+
+extension RustCoreTests {
+    func testRAMToArchiveRoundTripAndNoPeriodicWrite() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = Archive(directory: root)
+        let history = History(storage: .memory, archive: archive, now: 0)
+        let d = DWDevice(id: 1, bytes: 0, known: true)
+        let b = RustBucket(owned: try XCTUnwrap(dw_difference(nil, 0, nil, 0, d, d, 1, true, 0)))
+        dw_record(b.handle, "分頁", "瀏覽器", 100, 1)
+        for tick in 1...3600 { history.add(b, now: tick) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        XCTAssertFalse(history.hasPending)
+        XCTAssertEqual(history.unsavedKeys(now: 3600).count, 13)
+        XCTAssertEqual(history.recent(now: 3600).count, 900)
+        XCTAssertTrue(try history.flush(now: 3600, includeMemory: true))
+        XCTAssertFalse(try history.flush(now: 3601, includeMemory: true))
+        let file = try XCTUnwrap(HistoryFile.list(in: root).first)
+        let stats = try HistorySnapshot(file: file.url).total
+        XCTAssertEqual(stats.disk, 0)
+        XCTAssertEqual(stats.samples, 3600)
+        XCTAssertEqual(stats.writers["分頁"]?.bytes, 360000)
+        XCTAssertEqual(stats.grouped.writers["瀏覽器"]?.active, 3600)
+    }
+
+    func testImportedWriterNamesAndGroupsSurviveUTF8Bridge() {
+        var b = Bucket()
+        b.seconds = 1
+        b.samples = 1
+        b.writers["編輯\u{0}器"] = Writer(bytes: 10, peak: 10, active: 1)
+        b.applications = ["😀": Writer(bytes: 10, peak: 10, active: 1)]
+        let decoded = RustBucket(b).value
+        XCTAssertEqual(decoded.writers["編輯\u{0}器"]?.bytes, 10)
+        XCTAssertEqual(decoded.grouped.writers["😀"]?.active, 1)
+    }
+}
