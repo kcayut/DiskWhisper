@@ -6,9 +6,10 @@
 
 ```sh
 ./scripts/package.sh candidate
+./scripts/dmg.sh
 ```
 
-腳本會執行測試，產生通用 App，檢查兩個架構的 Rust 核心符號、最低系統版本和 Hardened Runtime，打包 ZIP，再次解壓檢查簽章並輸出 SHA-256。檔案位於 dist。候選版使用 ad hoc 簽署，供開發與內測使用，不能當成已公證的產品散布。若 Gatekeeper 阻止開啟，請使用原始碼本機建置，不要停用系統安全功能。
+腳本會執行測試，產生通用 App，檢查兩個架構的 Rust 核心符號、最低系統版本和 Hardened Runtime，打包 ZIP，再次解壓檢查簽章並輸出 SHA-256。第二個指令建立唯讀 DMG 並掛載，檢查 App 與應用程式捷徑、簽章及兩種架構。檔案位於 dist。候選版使用 ad hoc 簽署，供測試使用，須明確告知尚未經 Apple 公證。若 Gatekeeper 阻止開啟，請使用原始碼本機建置，不要停用系統安全功能。
 
 完整舊檔相容性測試可用 DISK_MONITOR_TEST_ARCHIVE 指定既有 .dwm 的絕對路徑。未指定時會略過這一項。有可信任的 smartctl 及支援的 disk0 時可設定 DISKWHISPER_TEST_SMART=1，額外實讀健康資料。兩者都不會被打包。
 
@@ -43,3 +44,9 @@ DISKWHISPER_SCREENSHOTS="$PWD/.build/showcase" ./scripts/test.sh --filter Showca
 - 檢查 543 點可用寬度、560 點窄版、760 點臨界寬度與寬版。確認搜尋、排序、儲存及回到即時都能使用。
 - 以測試帳號切換歷史位置，確認原檔未搬移、退出詢問可取消，以及重新啟動保留語言和資料夾。
 - 確認 App 封裝含有四個本機圖示。核對「關於」所列連結與會員編號，驗收不需要付款。
+
+## 網站與影片
+
+GitHub Pages 使用 main 分支的 docs 目錄。首頁為 index.html，無外部字型及追蹤程式。上傳 DMG 和同名 SHA-256 檔到對應 GitHub Release，更新首頁與 README 的下載連結，實際下載後核對校驗碼。
+
+在專案根目錄執行 `swift scripts/promo.swift`，從 docs/images/rc5 的示範截圖產生 30 秒 H.264 與 AAC 配樂影片和封面。以支援 HTTP Range 的伺服器預覽並驗證進度拖曳。配樂由程式合成。
