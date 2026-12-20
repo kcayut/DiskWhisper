@@ -145,6 +145,11 @@ extern "C" fn dw_history_saved(history: &mut History, now: i64, include_memory: 
 }
 
 #[no_mangle]
+extern "C" fn dw_history_buffer_bytes(history: &History) -> usize {
+    history.buffer_bytes
+}
+
+#[no_mangle]
 extern "C" fn dw_history_pending(history: &History) -> bool {
     history.has_pending()
 }

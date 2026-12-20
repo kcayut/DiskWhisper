@@ -57,6 +57,23 @@ final class History {
     private var cachedRange: Range<Int>?
     private var cached: Timeline = [:]
     private var nextCleanup = 0
+    private var limitBytes = 0
+    private var retryAfter = 0
+    var bufferBytes: Int { dw_history_buffer_bytes(core) }
+
+    func setLimit(bytes: Int, now: Int) {
+        limitBytes = max(0, bytes)
+        retryAfter = 0
+        checkSave(now: now, scheduled: false)
+    }
+
+    private func checkSave(now: Int, scheduled: Bool) {
+        let reached = limitBytes > 0 && bufferBytes >= limitBytes
+        guard scheduled || (reached && now >= retryAfter) else { return }
+        // Balanced checkpoints normally exclude RAM. A user-set threshold covers both.
+        do { try flush(now: now, includeMemory: reached) }
+        catch { retryAfter = now + 300 }
+    }
     private(set) var warning: HistoryWarning?
     private(set) var readWarning: HistoryWarning?
 
@@ -76,6 +93,7 @@ final class History {
         readWarning = nil
         warning = nil
         nextCleanup = 0
+        retryAfter = 0
     }
 
     func change(to mode: Storage, now: Int) throws {
@@ -91,10 +109,7 @@ final class History {
 
     func add(_ value: RustBucket, now: Int) {
         let due = withExtendedLifetime(value) { dw_history_add(core, value.handle, Int64(now)) }
-        if due {
-            // Failure keeps the Rust batch intact. flush records the warning.
-            _ = try? flush(now: now)
-        }
+        checkSave(now: now, scheduled: due)
     }
 
     private func batch(now: Int, includeMemory: Bool, range: Range<Int> = Int.min..<Int.max) -> Timeline {
@@ -118,6 +133,7 @@ final class History {
             throw error
         }
         dw_history_saved(core, Int64(now), includeMemory)
+        retryAfter = 0
         cachedRange = nil
         warning = nil
         if now >= nextCleanup {

@@ -100,7 +100,7 @@ struct PreferencesView: View {
                     Text(tr("平衡")).tag(Storage.balanced)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text(model.storage == .memory
-                     ? tr("平時只在記憶體保留最多 24 小時的摘要，可隨時按「立即儲存」。")
+                     ? tr("RAM 快取最多 24 小時的摘要，減少 SSD 寫入。可隨時按「立即儲存」。")
                      : tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。"))
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
                 if let error = model.error {
@@ -109,6 +109,7 @@ struct PreferencesView: View {
             }
             .pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading).padding(10)
         } label: { Label(tr("監控與儲存"), systemImage: "internaldrive").font(.headline) }
+        BufferSettings(model: model)
         GroupBox {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

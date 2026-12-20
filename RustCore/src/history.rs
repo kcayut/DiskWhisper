@@ -15,17 +15,22 @@ pub struct History {
     balanced: bool,
     due: i64,
     pub truncated: bool,
+    pub buffer_bytes: usize,
 }
 
-fn trim(values: &mut Timeline, now: i64, span: i64) {
+fn trim(values: &mut Timeline, now: i64, span: i64, mut remove: impl FnMut(Bucket)) {
     while values
         .first_key_value()
         .is_some_and(|(&k, _)| k <= now.saturating_sub(span))
     {
-        values.pop_first();
+        if let Some((_, bucket)) = values.pop_first() {
+            remove(bucket);
+        }
     }
     while values.last_key_value().is_some_and(|(&k, _)| k > now) {
-        values.pop_last();
+        if let Some((_, bucket)) = values.pop_last() {
+            remove(bucket);
+        }
     }
 }
 
@@ -38,6 +43,7 @@ impl History {
             balanced,
             due: now.saturating_add(FLUSH),
             truncated: false,
+            buffer_bytes: 0,
         }
     }
 
@@ -47,17 +53,32 @@ impl History {
     }
 
     pub fn add(&mut self, sample: &Bucket, now: i64) -> bool {
-        trim(&mut self.live, now, LIVE);
-        trim(&mut self.memory, now, DAY);
+        trim(&mut self.live, now, LIVE, |_| {});
+        trim(&mut self.memory, now, DAY, |b| {
+            self.buffer_bytes -= b.buffer_bytes()
+        });
         self.live.entry(now).or_default().merge(sample);
         let key = now / BIN * BIN;
+        // Account only for the bucket being changed, even with a full day in RAM.
+        let target = if self.balanced {
+            &mut self.pending
+        } else {
+            &mut self.memory
+        };
+        let entry = target.entry(key);
+        if let std::collections::btree_map::Entry::Occupied(ref old) = entry {
+            self.buffer_bytes -= old.get().buffer_bytes();
+        }
+        let bucket = entry.or_default();
+        bucket.merge(sample);
+        self.buffer_bytes += bucket.buffer_bytes();
         if !self.balanced {
-            self.memory.entry(key).or_default().merge(sample);
             return false;
         }
-        self.pending.entry(key).or_default().merge(sample);
         if self.pending.len() > MAX_PENDING {
-            self.pending.pop_first();
+            if let Some((_, b)) = self.pending.pop_first() {
+                self.buffer_bytes -= b.buffer_bytes();
+            }
             self.truncated = true;
         }
         if now >= self.due {
@@ -78,6 +99,7 @@ impl History {
         if include_memory {
             self.memory.clear();
         }
+        self.buffer_bytes = self.memory.values().map(Bucket::buffer_bytes).sum();
         self.due = now.saturating_add(FLUSH);
     }
 
@@ -176,6 +198,31 @@ mod tests {
     }
 
     #[test]
+    fn buffer_estimate_tracks_only_unsaved_buckets() {
+        let mut h = History::new(false, 0);
+        assert_eq!(h.buffer_bytes, 0);
+        h.add(&sample(1), 1);
+        let first = h.buffer_bytes;
+        assert!(first > 0);
+        h.add(&sample(2), 2);
+        assert_eq!(h.buffer_bytes, first);
+        let mut other = sample(2);
+        other.record("別的程序", "App", 3, 3.);
+        h.add(&other, 3);
+        assert!(h.buffer_bytes > first);
+        h.add(&sample(1), DAY);
+        assert_eq!(h.buffer_bytes, first);
+        h.configure(true, DAY);
+        h.add(&sample(1), DAY + 1);
+        assert_eq!(h.buffer_bytes, first * 2);
+        h.saved(DAY + 1, false);
+        assert_eq!(h.buffer_bytes, first);
+        h.saved(DAY + 1, true);
+        assert_eq!(h.buffer_bytes, 0);
+        assert!(!h.live.is_empty());
+    }
+
+    #[test]
     fn balanced_cadence_and_bounded_failures() {
         let mut h = History::new(true, 0);
         let b = sample(1);
@@ -188,5 +235,6 @@ mod tests {
         }
         assert!(h.truncated);
         assert_eq!(h.pending.len(), 288);
+        assert_eq!(h.buffer_bytes, 288 * b.buffer_bytes());
     }
 }

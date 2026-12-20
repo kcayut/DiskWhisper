@@ -25,6 +25,7 @@ public final class Recorder {
     private var detail: Detail
     private var visible = false
     private var day: Date?
+    private var usageObserver: ((Int, HistoryWarning?) -> Void)?
     private var summary: ((Report) -> Void)?
     private var receive: ((Report) -> Void)?
     private var now: Int { Int(Date().timeIntervalSince1970) }
@@ -109,7 +110,25 @@ public final class Recorder {
         }
     }
 
+    public func setBufferLimit(bytes: Int) {
+        queue.async {
+            self.history.setLimit(bytes: bytes, now: self.now)
+            self.publish()
+        }
+    }
+
+    public func observeBuffer(_ observer: ((Int, HistoryWarning?) -> Void)?) {
+        queue.async {
+            self.usageObserver = observer
+            if observer != nil { self.publish() }
+        }
+    }
+
     private func publish() {
+        if let usageObserver {
+            let usage = history.bufferBytes, warning = history.warning
+            DispatchQueue.main.async { usageObserver(usage, warning) }
+        }
         guard visible || summary != nil, let current = previous else { return }
         let stamp = now
         let recent = summary != nil || day == nil ? history.recent(now: stamp) : [:]

@@ -52,6 +52,7 @@ void dw_history_free(DWHistory *);
 void dw_history_configure(DWHistory *, bool balanced, int64_t now);
 bool dw_history_add(DWHistory *, const DWBucket *, int64_t now);
 void dw_history_saved(DWHistory *, int64_t now, bool include_memory);
+size_t dw_history_buffer_bytes(const DWHistory *);
 bool dw_history_pending(const DWHistory *);
 bool dw_history_truncated(const DWHistory *);
 void dw_history_live(const DWHistory *, int64_t now, void *, DWVisit);

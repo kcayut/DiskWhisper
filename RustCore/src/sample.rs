@@ -67,6 +67,19 @@ fn merge_ranking(target: &mut Ranking, source: &Ranking) {
 }
 
 impl Bucket {
+    // Estimate the persistable payload, not RSS. Reserve spare B-tree slots and node
+    // overhead, and count name allocations in both process and grouped rankings.
+    pub fn buffer_bytes(&self) -> usize {
+        use std::mem::size_of;
+        fn ranking(rows: &Ranking) -> usize {
+            rows.len() * (2 * size_of::<(String, Writer)>() + 16)
+                + rows.keys().map(String::capacity).sum::<usize>()
+        }
+        2 * size_of::<(i64, Bucket)>()
+            + ranking(&self.writers)
+            + self.apps.as_ref().map_or(0, ranking)
+    }
+
     pub fn merge(&mut self, other: &Self) {
         let t = &mut self.totals;
         let add = other.totals;
