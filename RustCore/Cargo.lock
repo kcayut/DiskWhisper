@@ -4,4 +4,4 @@ version = 3
 
 [[package]]
 name = "diskwhisper-core"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"

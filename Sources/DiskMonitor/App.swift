@@ -28,6 +28,14 @@ final class Model: ObservableObject {
     }
     var languageChanged: () -> Void = {}
     var openAbout: () -> Void = {}
+    @Published private(set) var updateCheck = UpdateCheck.idle
+
+    @MainActor func checkForUpdates() {
+        guard updateCheck != .checking else { return }
+        updateCheck = .checking
+        Task { updateCheck = await UpdateCheck.check(info: Bundle.main.infoDictionary ?? [:]) }
+    }
+
     private var tr: AppLanguage { language }
     @Published private(set) var detail: Detail
     @Published private(set) var storage: Storage
@@ -271,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let menu = NSMenu()
             menu.addItem(withTitle: tr("查看詳細資料"), action: #selector(show), keyEquivalent: "").target = self
             menu.addItem(withTitle: tr("設定…"), action: #selector(showSettings), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: tr("檢查更新…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: tr("結束監視器"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             item.menu = menu
@@ -329,6 +338,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.contentViewController = nil
         fallbackAnchor?.orderOut(nil)
         fallbackAnchor = nil
+    }
+
+    @MainActor @objc private func checkForUpdates() {
+        showAbout()
+        model.checkForUpdates()
     }
 
     @objc func showAbout() {

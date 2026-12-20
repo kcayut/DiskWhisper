@@ -10,7 +10,7 @@
 
 **macOS 14+**　·　Apple Silicon / Intel　·　繁體中文 / English / 日本語　·　SwiftUI + Rust
 
-[**下載 macOS 通用版 DMG**](https://github.com/kcayut/DiskWhisper/releases/download/v1.0.0-rc.6/DiskWhisper-1.0.0-rc.6-universal-adhoc.dmg)　·　[官網與 30 秒影片](https://kcayut.github.io/DiskWhisper/#video)　·　[版本與校驗檔](releases/v1.0.0-rc.6/)　·　[操作指南](docs/GUIDE.md)　·　[隱私說明](docs/PRIVACY.md)　·　[核心設計](RustCore/README.md)
+[**下載 macOS 通用版 DMG**](https://github.com/kcayut/DiskWhisper/releases/download/v1.0.0-rc.7/DiskWhisper-1.0.0-rc.7-universal-adhoc.dmg)　·　[官網與 30 秒影片](https://kcayut.github.io/DiskWhisper/#video)　·　[版本與校驗檔](releases/v1.0.0-rc.7/)　·　[操作指南](docs/GUIDE.md)　·　[隱私說明](docs/PRIVACY.md)　·　[核心設計](RustCore/README.md)
 
 ![詳細視窗，從寫入尖峰追查程序用量](docs/images/rc6/dashboard-zh-Hant.png)
 
@@ -20,7 +20,9 @@
 
 升級前先正常結束舊版。開啟 DMG，把 `DiskWhisper.app` 拖到「應用程式」捷徑。退出映像檔後從「應用程式」啟動，再點選單列上的硬碟圖示。
 
-RC 6 是公開測試版，採用 ad hoc 簽署，尚未完成 Developer ID 簽署與 Apple 公證。如果 macOS 阻擋下載的版本，可用完整 Xcode 和 Rust 1.82 以上，從專案根目錄建置。請保留 macOS 安全設定。
+從 RC 7 起，在選單列的磁碟圖示按右鍵，選「檢查更新…」即可查詢 GitHub Releases。有新版時，點版本連結查看發行說明並下載 DMG。使用 RC 6 或更早版本時，請先從上方連結下載新版。
+
+RC 7 是公開測試版，採用 ad hoc 簽署，尚未完成 Developer ID 簽署與 Apple 公證。如果 macOS 阻擋下載的版本，可用完整 Xcode 和 Rust 1.82 以上，從專案根目錄建置。請保留 macOS 安全設定。
 
 ```sh
 ./scripts/build.sh && open "dist/DiskWhisper.app"
@@ -99,11 +101,11 @@ RC 6 是公開測試版，採用 ad hoc 簽署，尚未完成 Developer ID 簽�
 
 [更多功能與解讀限制](docs/GUIDE.md)涵蓋每日預算、持續高寫入提醒、可寫入檔案查詢、外接磁碟與選用的 SMART 健康資訊。
 
-## 支持開發
+## 檢查更新與支持開發
 
-從「設定 → 關於 DiskWhisper」可查看版本及贊助方式。點擊後才會在瀏覽器開啟對應網站。
+在「設定 → 關於 DiskWhisper」也可以檢查更新。只有按下「檢查更新…」才會連線，版本比對在本機完成。App 不會自動下載或安裝。點選贊助方式會在瀏覽器開啟對應網站。
 
-<img src="docs/images/rc6/about.png" width="380" alt="DiskWhisper 關於頁與四種贊助方式">
+<img src="docs/images/rc7/about.png" width="380" alt="DiskWhisper 關於頁的檢查更新按鈕與四種贊助方式">
 
 [PayPal](https://www.paypal.com/paypalme/oilstuck)　·　[Ko-fi](https://ko-fi.com/kcayut)　·　[歐付寶](https://payment.opay.tw/Broadcaster/Donate/6CF8CF9E519E0ED13E244399607ADDD7)（會員編號 2218408）　·　[綠界科技](https://p.ecpay.com.tw/A2FA21C)
 
