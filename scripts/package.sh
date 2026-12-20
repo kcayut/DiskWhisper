@@ -11,7 +11,12 @@ case "$mode" in
     candidate)
         channel="$(plutil -extract DWChannel raw Info.plist)"
         [[ "$channel" =~ ^RC[[:space:]]([0-9]+)$ ]] || exit 2
-        name="$name-rc.${BASH_REMATCH[1]}-universal-adhoc"
+        candidate="$version-rc.${BASH_REMATCH[1]}"
+        grep -Fxq "version = \"$candidate\"" RustCore/Cargo.toml || {
+            echo "Rust 核心版本必須與 App 候選版 $candidate 相符。" >&2
+            exit 1
+        }
+        name="DiskWhisper-$candidate-universal-adhoc"
         ;;
     distribution)
         if [[ -z "${SIGNING_IDENTITY:-}" || -z "${NOTARY_PROFILE:-}" ]]; then

@@ -8,7 +8,7 @@
 <title>DiskWhisper · 誰在寫入你的 SSD？</title>
 <link rel="icon" href="images/rc5/icon.png">
 <link rel="stylesheet" href="site.css">
-<script src="site.js" defer></script>
+<script src="site.js?v=6" defer></script>
 </head>
 <body>
 <header id="top"><nav class="wrap" aria-label="主要導覽">
@@ -27,11 +27,11 @@
 <h1>誰在寫入<br><span>你的 SSD？</span></h1>
 <p>從 Mac 選單列追蹤磁碟寫入。<br>用 RAM 快取紀錄，減少 SSD 寫入。</p>
 <div class="actions">
-<a id="download" class="primary" href="https://github.com/kcayut/DiskWhisper/releases/download/v1.0.0-rc.5/DiskWhisper-1.0.0-rc.5-universal-adhoc.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 16v5h18v-5"/></svg>下載 macOS 版</a>
+<a id="download" class="primary" href="https://github.com/kcayut/DiskWhisper/releases/download/v1.0.0-rc.6/DiskWhisper-1.0.0-rc.6-universal-adhoc.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 16v5h18v-5"/></svg>下載 macOS 版</a>
 <a class="watch" href="#video"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></svg>看影片</a>
 </div>
 <p class="spec">macOS 14+ · Apple Silicon / Intel · DMG</p>
-<a class="release" href="https://github.com/kcayut/DiskWhisper/releases/tag/v1.0.0-rc.5">1.0.0 RC 5 公開測試版 · 尚未經 Apple 公證 ↗</a>
+<a class="release" href="https://github.com/kcayut/DiskWhisper/releases/tag/v1.0.0-rc.6">1.0.0 RC 6 公開測試版 · 尚未經 Apple 公證 ↗</a>
 </div>
 <figure class="quick">
 <div class="menu-strip" aria-hidden="true">
@@ -54,16 +54,16 @@
 </video>
 <button id="play" aria-label="播放 30 秒示範影片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 21 12 7 21Z" fill="currentColor" stroke="none"/></svg></button>
 </div>
-<p class="caption">30 秒功能示範 · 影片與截圖使用模擬資料</p>
+<p class="caption">30 秒功能示範（RC 5） · 影片與截圖使用模擬資料</p>
 </div>
 </section>
 <section class="features wrap" id="features">
 <h2>用 RAM 記錄，按需存檔</h2>
 <div class="showcase" id="screens">
 <div class="switches" role="group" aria-label="選擇功能查看截圖">
-<button aria-pressed="true" data-image="settings-monitoring-zh-Hant">
+<button aria-pressed="true" data-image="ram-monitoring-zh-Hant">
 <svg viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5"/></svg>
-<span><strong>RAM 快取</strong>極低寫入模式不逐筆寫入 SSD。可設定快取達到多少 MB 時自動存檔。</span></button>
+<span><strong>純 RAM 模式</strong>保留最近 24 小時的摘要。手動儲存歷史紀錄，結束時再決定是否存檔。</span></button>
 <button aria-pressed="false" data-image="range-zh-Hant">
 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 5v7l5 3"/></svg>
 <span><strong>自訂時間區間</strong>從 1 分鐘到 90 天，選單列與詳細首頁共用同一個區間。</span></button>
@@ -75,7 +75,7 @@
 <span><strong>歷史統計</strong>回顧每日寫入量與監控時數，複製七日週報，比對每天的變化。</span></button>
 </div>
 <button class="preview" aria-label="放大目前的 App 截圖">
-<img id="screen" src="images/rc5/settings-monitoring-zh-Hant.png" alt="RAM 快取設定">
+<img id="screen" src="images/rc6/ram-monitoring-zh-Hant.png" alt="純 RAM 模式與儲存歷史紀錄按鈕">
 <span>放大截圖 ⤢</span></button>
 </div>
 <p class="caption">支援繁體中文、English、日本語。超過 15 分鐘的區間使用已存檔與 RAM 中的五分鐘摘要。</p>

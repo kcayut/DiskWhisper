@@ -25,7 +25,7 @@ const choices = document.querySelectorAll('[data-image]');
 for (const choice of choices) {
   choice.addEventListener('click', () => {
     for (const other of choices) other.setAttribute('aria-pressed', String(choice === other));
-    screenImage.src = 'images/rc5/' + choice.dataset.image + '.png';
+    screenImage.src = 'images/rc6/' + choice.dataset.image + '.png';
     screenImage.alt = choice.querySelector('strong').textContent + '畫面';
     if (matchMedia('(max-width: 760px)').matches) screenImage.scrollIntoView({ block: 'nearest' });
   });
