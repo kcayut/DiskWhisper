@@ -6,7 +6,7 @@ public enum Detail: String, CaseIterable {
     public var interval: Double { self == .standard ? 5 : 1 }
 }
 public enum Storage: String, CaseIterable {
-    case memory = "極低寫入", balanced = "平衡"
+    case ramOnly = "純 RAM", memory = "極低寫入", balanced = "平衡"
 }
 
 struct Identity: Hashable {

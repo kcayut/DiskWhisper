@@ -196,9 +196,12 @@ final class Model: ObservableObject {
     enum ExitChoice { case save, cancel, discard }
 
     func finish(confirm: () -> ExitChoice) throws -> Bool {
-        let choice = saveMemoryOnExit ? .save : confirm()
+        let choice = storage == .ramOnly || !saveMemoryOnExit ? confirm() : .save
         guard choice != .cancel else { return false }
-        try recorder.flush(includeMemory: choice == .save)
+        // Only Balanced has a mandatory pending batch. Discard must not trigger a final sample/save.
+        if choice == .save || storage == .balanced {
+            try recorder.flush(includeMemory: choice == .save)
+        }
         return true
     }
 }
@@ -382,17 +385,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if let item { NSStatusBar.system.removeStatusItem(item) }
     }
 
+    static func historyPrompt(language tr: AppLanguage, storage: Storage) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = tr("結束前要儲存歷史紀錄嗎？")
+        alert.informativeText = storage == .balanced
+            ? tr("平衡模式的摘要會自動儲存。請選擇是否一併儲存先前留在 RAM 的歷史紀錄。")
+            : tr("儲存會將 RAM 裡的紀錄寫入歷史資料夾。捨棄只會清除未存的紀錄，已存的歷史檔會保留。")
+        alert.addButton(withTitle: tr("儲存歷史紀錄並結束"))
+        alert.addButton(withTitle: tr("取消")).keyEquivalent = "\u{1b}"
+        let discard = storage == .balanced ? tr("只儲存平衡模式紀錄並結束") : tr("捨棄未存紀錄並結束")
+        alert.addButton(withTitle: discard).hasDestructiveAction = true
+        return alert
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         do {
             let finished = try model.finish {
                 popover.close()
                 sender.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = tr("結束前要儲存記憶體紀錄嗎？")
-                alert.informativeText = tr("不儲存會捨棄極低寫入模式的未存紀錄。平衡模式的待存紀錄仍會儲存。")
-                alert.addButton(withTitle: tr("儲存並結束"))
-                alert.addButton(withTitle: tr("取消")).keyEquivalent = "\u{1b}"
-                alert.addButton(withTitle: tr("不儲存並結束")).hasDestructiveAction = true
+                let alert = Self.historyPrompt(language: tr, storage: model.storage)
                 switch alert.runModal() {
                 case .alertFirstButtonReturn: return .save
                 case .alertThirdButtonReturn: return .discard
@@ -405,8 +416,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             alert.messageText = tr("尚有未儲存的寫入紀錄")
             alert.informativeText = error.localizedDescription
             alert.addButton(withTitle: tr("取消結束"))
-            alert.addButton(withTitle: tr("捨棄並結束"))
-            return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+            alert.addButton(withTitle: tr("捨棄未存紀錄並結束")).hasDestructiveAction = true
+            return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
         }
     }
 }

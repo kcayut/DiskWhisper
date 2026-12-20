@@ -102,6 +102,12 @@ final class ShowcaseTests: XCTestCase {
                 let settings = PreferencesView(model: demoSettings, tab: tab, login: LoginItem(service: PreviewLogin()))
                 try render(settings, "settings-\(tab)-\(suffix)")
             }
+            demoSettings.configure(detail: .standard, storage: .ramOnly)
+            for tab in [PreferencesView.Tab.monitoring, .history] {
+                let settings = PreferencesView(model: demoSettings, tab: tab, login: LoginItem(service: PreviewLogin()))
+                try render(settings, "ram-\(tab)-\(suffix)")
+            }
+            demoSettings.configure(detail: .standard, storage: .memory)
             try render(FilterPanel(filters: .constant(ProcessFilters())).localized(lang), "filters-\(suffix)")
         }
         model.language = .zh

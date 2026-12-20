@@ -514,8 +514,8 @@ struct DashboardContent: View {
                     Text(saved).lineLimit(1).help(saved)
                 } else if !compact { Text(tr("關閉視窗後仍會取樣")) }
                 Button(action: model.saveNow) {
-                    Label(tr("立即儲存"), systemImage: "square.and.arrow.down")
-                }.controlSize(.small).help(tr("儲存目前所有尚未存檔的摘要，包含極低寫入模式的紀錄。"))
+                    Label(tr("儲存歷史紀錄"), systemImage: "square.and.arrow.down")
+                }.controlSize(.small).help(tr("將所有待存的歷史摘要寫入歷史資料夾。"))
             }
             Button(tr("結束監視器")) { NSApp.terminate(nil) }.controlSize(.small).keyboardShortcut("q")
         }.font(.callout).foregroundStyle(.secondary)

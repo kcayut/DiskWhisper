@@ -150,7 +150,7 @@ public struct HistorySnapshot: Identifiable {
         public var errorDescription: String? {
             switch self {
             case .range: return "請選擇依序排列、最多 90 天的日期範圍。"
-            case .empty: return "這段期間沒有已存檔的紀錄。若要納入目前的取樣，請先按「立即儲存」。"
+            case .empty: return "這段期間沒有已存檔的紀錄。若要納入目前的取樣，請先按「儲存歷史紀錄」。"
             case .damaged: return "這段期間的紀錄無法讀取，請確認檔案是否完整。"
             }
         }

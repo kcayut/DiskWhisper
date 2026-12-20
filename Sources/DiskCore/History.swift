@@ -69,6 +69,8 @@ final class History {
     }
 
     private func checkSave(now: Int, scheduled: Bool) {
+        // Keep the user's limit for other modes, but never auto-flush RAM-only history.
+        guard storage != .ramOnly else { return }
         let reached = limitBytes > 0 && bufferBytes >= limitBytes
         guard scheduled || (reached && now >= retryAfter) else { return }
         // Balanced checkpoints normally exclude RAM. A user-set threshold covers both.

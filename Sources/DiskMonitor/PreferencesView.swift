@@ -47,6 +47,7 @@ struct PreferencesView: View {
     @ObservedObject var model: Model
     enum Tab { case general, monitoring, history }
     @State var tab = Tab.general
+    @State private var nextMode: Storage?
     @State private var locationError: String?
     @StateObject var login = LoginItem()
 
@@ -86,6 +87,14 @@ struct PreferencesView: View {
         } label: { Label(tr("啟動"), systemImage: "power").font(.headline) }
     }
 
+    private var storageHelp: String {
+        switch model.storage {
+        case .ramOnly: return tr("最近 24 小時的摘要只留在 RAM。可手動儲存歷史紀錄，結束時會詢問。")
+        case .memory: return tr("RAM 快取最多 24 小時的摘要，減少 SSD 寫入。可隨時按「儲存歷史紀錄」。")
+        case .balanced: return tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。")
+        }
+    }
+
     @ViewBuilder private var monitoringControls: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
@@ -95,13 +104,26 @@ struct PreferencesView: View {
                     Text(tr("詳細 · 每 1 秒")).tag(Detail.detailed)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Picker(tr("儲存方式"), selection: Binding(get: { model.storage },
-                    set: { model.configure(detail: model.detail, storage: $0) })) {
+                    set: { mode in
+                        if model.storage == .ramOnly && mode != .ramOnly {
+                            nextMode = mode
+                        } else {
+                            model.configure(detail: model.detail, storage: mode)
+                        }
+                    })) {
+                    Text(tr("純 RAM")).tag(Storage.ramOnly)
                     Text(tr("極低寫入")).tag(Storage.memory)
                     Text(tr("平衡")).tag(Storage.balanced)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.storage == .memory
-                     ? tr("RAM 快取最多 24 小時的摘要，減少 SSD 寫入。可隨時按「立即儲存」。")
-                     : tr("每 30 分鐘自動儲存。離開平衡模式或正常結束時，也會儲存待寫入的摘要。"))
+                .alert(tr("要離開純 RAM 模式嗎？"), isPresented: Binding(
+                    get: { nextMode != nil }, set: { if !$0 { nextMode = nil } }
+                ), presenting: nextMode) { mode in
+                    Button(tr("切換至{0}", tr(mode.rawValue))) { model.configure(detail: model.detail, storage: mode) }
+                    Button(tr("取消"), role: .cancel) {}
+                } message: { _ in
+                    Text(tr("目前的 RAM 紀錄會保留，之後可能依快取門檻或結束設定自動寫入歷史資料夾。"))
+                }
+                Text(storageHelp)
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary).font(.callout)
                 if let error = model.error {
                     Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -154,11 +176,16 @@ struct PreferencesView: View {
                 Text(tr("新存檔與統計使用此資料夾，舊檔不會搬移。請選專用資料夾，超過 90 天的歷史批次會自動清理。"))
                     .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundStyle(.secondary)
                 Divider()
-                Toggle(tr("結束時儲存記憶體紀錄"), isOn: $model.saveMemoryOnExit)
-                Text(model.saveMemoryOnExit
-                     ? tr("正常結束時一併儲存極低寫入模式的紀錄。平衡模式的待存資料一律會保存。")
-                     : tr("關閉後，每次正常結束前都會詢問是否儲存。"))
-                    .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundStyle(.secondary)
+                if model.storage == .ramOnly {
+                    Label(tr("純 RAM 模式每次結束時都會詢問是否儲存歷史紀錄。"), systemImage: "questionmark.circle")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Toggle(tr("結束時自動儲存歷史紀錄"), isOn: $model.saveMemoryOnExit)
+                    Text(model.saveMemoryOnExit
+                         ? tr("正常結束時一併儲存極低寫入模式的紀錄。平衡模式的待存資料一律會保存。")
+                         : tr("關閉後，每次正常結束前都會詢問是否儲存歷史紀錄。"))
+                        .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundStyle(.secondary)
+                }
             }.padding(10)
         } label: { Label(tr("歷史紀錄存放位置"), systemImage: "folder").font(.headline) }
         .alert(tr("無法使用此資料夾"), isPresented: Binding(get: { locationError != nil },

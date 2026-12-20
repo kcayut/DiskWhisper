@@ -23,7 +23,7 @@ extension MonitorTests {
                  processes: [Identity(pid: getpid(), start: pidStart): bytes], diskID: 123, bytes: bytes)
     }
 
-    func testFourCombinations() throws {
+    func testAllSamplingAndStorageCombinations() throws {
         for detail in Detail.allCases {
             for mode in Storage.allCases {
                 try withArchive { archive in
@@ -42,7 +42,7 @@ extension MonitorTests {
                     XCTAssertEqual(data.count, mode == .balanced ? 2 : 0)
                     XCTAssertEqual(data[300]?.disk, mode == .balanced ? 100 : nil)
                     XCTAssertEqual(history.day(0..<3600, now: 1801).count, 2)
-                    if mode == .memory {
+                    if mode != .balanced {
                         XCTAssertFalse(FileManager.default.fileExists(atPath: archive.directory.path))
                     }
                 }

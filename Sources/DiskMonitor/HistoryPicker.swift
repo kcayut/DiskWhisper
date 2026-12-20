@@ -72,7 +72,7 @@ struct HistoryPicker: View {
                     Text(tr("共 {0} 個存檔", files.count)).foregroundStyle(.secondary)
                 }
                 if files.isEmpty {
-                    Text(tr("尚無本機存檔。可先按「立即儲存」，或選取其他位置的 .dwm 備份。"))
+                    Text(tr("尚無本機存檔。可先按「儲存歷史紀錄」，或選取其他位置的 .dwm 備份。"))
                         .frame(maxWidth: .infinity, minHeight: 90)
                         .foregroundStyle(.secondary)
                 } else {
