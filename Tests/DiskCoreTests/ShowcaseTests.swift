@@ -61,6 +61,7 @@ final class ShowcaseTests: XCTestCase {
         let model = Model(directory: temp, defaults: prefs)
         let demoSettings = Model(directory: URL.applicationSupportDirectory.appending(path: "DiskUsageMonitor/History"),
                                  defaults: prefs)
+        demoSettings.limitMB = 8
         let now = 1_787_111_100
         let series = [8,15,12,32,18,9,7,16,25,58,84,38,21,18,30,14,8,16,29,35,20,42,73,126,98,60,31,19,24,40]
         var recent: Timeline = [:]
@@ -68,9 +69,10 @@ final class ShowcaseTests: XCTestCase {
             let stamp = now - (30 - i) * 30
             recent[stamp] = sample(amount, stamp)
         }
-        let report = Report(timestamp: Date(timeIntervalSince1970: Double(now - 1)), day: nil,
+        var report = Report(timestamp: Date(timeIntervalSince1970: Double(now - 1)), day: nil,
             listed: 624, readable: 497, deviceCounter: 57_284_223_000, warning: nil,
             timeline: recent, pending: false)
+        report.latestRate = 1_333_333
         let summary = SummaryModel()
         summary.report = report
         let full = CGSize(width: 896, height: 766)
@@ -86,10 +88,16 @@ final class ShowcaseTests: XCTestCase {
             let main = DashboardContent(report: report, model: model, compact: false).localized(lang)
             let narrow = DashboardContent(report: report, model: model, compact: true).localized(lang)
             try render(main, "middle-\(suffix)", size: CGSize(width: 760, height: 630))
+            if lang == .zh {
+                let peak = DashboardContent(report: report, model: model, compact: false, selection: now - 210)
+                try render(peak.localized(lang), "peak", size: full)
+            }
             try render(main, "dashboard-\(suffix)", size: full)
             try render(narrow, "compact-\(suffix)", size: small, dark: true)
             try render(narrow, "minimum-\(suffix)", size: CGSize(width: 543, height: 650))
             try render(SummaryView(model: model, summary: summary, showDetails: {}), "menu-\(suffix)", dark: true)
+            try render(WindowPicker(model: model, close: {}).padding(16).frame(width: 332, height: 344),
+                       "range-\(suffix)", dark: true)
             for tab in [PreferencesView.Tab.general, .monitoring, .history] {
                 let settings = PreferencesView(model: demoSettings, tab: tab, login: LoginItem(service: PreviewLogin()))
                 try render(settings, "settings-\(tab)-\(suffix)")
@@ -125,6 +133,21 @@ final class ShowcaseTests: XCTestCase {
                                         recorded: recorded) { _ in }
             try render(calendar.localized(lang), "calendar-\(lang.rawValue)")
             try render(Dashboard(model: model), "daily-\(lang.rawValue)", size: CGSize(width: 543, height: 650))
+        }
+        let week = RecentWindow(minutes: 10080)
+        let key = WindowCacheKey(week, at: now, revision: 0)
+        let stored = key.load(Archive(directory: temp), at: now).0
+        let history = History(storage: .memory, archive: Archive(directory: temp), now: now)
+        var rolling = Report(timestamp: report.timestamp, day: nil, listed: report.listed, readable: report.readable,
+            deviceCounter: report.deviceCounter, warning: nil,
+            timeline: history.rolling(week, now: now - 1, saved: stored), pending: false)
+        rolling.window = week
+        model.window = week
+        model.day = nil
+        for lang in AppLanguage.allCases {
+            model.language = lang
+            let overview = DashboardContent(report: rolling, model: model, compact: true).localized(lang)
+            try render(overview, "rolling-\(lang.rawValue)", size: CGSize(width: 543, height: 650))
         }
         model.display(snapshot)
         for lang in AppLanguage.allCases {

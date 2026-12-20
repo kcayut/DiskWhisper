@@ -60,6 +60,7 @@ void dw_history_batch(const DWHistory *, int64_t now, bool include_memory, int64
 
 typedef struct DWReport DWReport;
 DWReport *dw_report_new(void);
+void dw_report_buffered(DWReport *, const DWHistory *, int64_t now, int64_t from, int64_t step);
 void dw_report_free(DWReport *);
 void dw_report_add(DWReport *, int64_t key, const DWBucket *);
 bool dw_report_append(DWReport *, const DWReport *file);

@@ -31,20 +31,30 @@ struct SummaryView: View {
     @ObservedObject var model: Model
     @ObservedObject var summary: SummaryModel
     let showDetails: () -> Void
+    @State private var showWindow = false
 
     var body: some View {
-        let report = summary.report
+        let report = summary.report?.window == model.window ? summary.report : nil
         let plot = PlotData(report, day: nil)
-        let latest = report?.timeline.max { $0.key < $1.key }?.value
-        let rate = latest.flatMap { value -> UInt64? in
-            guard let disk = value.disk, value.seconds > 0 else { return nil }
-            return UInt64(Double(disk) / value.seconds)
+        let rate = report?.latestRate
+        Group {
+            if showWindow {
+                WindowPicker(model: model) { showWindow = false }
+            } else {
+                overview(report, plot: plot, rate: rate)
+            }
         }
+        .padding(16)
+        .localized(tr)
+        .frame(width: Self.size.width, height: Self.size(for: model).height)
+    }
+
+    private func overview(_ report: Report?, plot: PlotData, rate: UInt64?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("DiskWhisper", systemImage: "internaldrive.fill").font(.headline)
                 Spacer()
-                Text(tr("最近 15 分鐘 · disk0")).font(.callout).foregroundStyle(.secondary)
+                WindowButton(model: model, open: $showWindow)
                 PreferencesButton(action: model.openSettings).buttonStyle(.plain)
             }
             HStack(alignment: .firstTextBaseline) {
@@ -56,7 +66,14 @@ struct SummaryView: View {
                     .foregroundStyle(.secondary)
                     .help(tr("最近一次取樣的平均寫入速率"))
             }.monospacedDigit()
-            DeviceCounterLabel(value: report?.deviceCounter).frame(height: 18)
+            HStack {
+                DeviceCounterLabel(value: report?.deviceCounter)
+                Spacer(minLength: 2)
+                if let report, !report.loading {
+                    Label(Duration.seconds(plot.total.seconds).formatted(.time(pattern: .hourMinuteSecond)), systemImage: "clock")
+                        .help(tr("實際取樣時間")).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(height: 18)
             if model.budgetGB > 0 || model.rateMB > 0 {
                 HStack {
                     if model.budgetGB > 0 {
@@ -82,6 +99,7 @@ struct SummaryView: View {
             Group {
                 if let message = model.error ?? report?.warning.map(tr.warning) {
                     Text(message).foregroundStyle(.orange).help(message)
+                } else if report?.loading == true { Text(tr("讀取歷史中…"))
                 } else if report?.deviceAvailable == false {
                     Text(tr("無法讀取 disk0")).foregroundStyle(.orange)
                 } else if let report {
@@ -96,9 +114,6 @@ struct SummaryView: View {
                 Button(tr("結束 App")) { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
         }
-        .padding(16)
-        .localized(tr)
-        .frame(width: Self.size.width, height: Self.size(for: model).height)
     }
 
     private func sparkline(_ plot: PlotData) -> some View {
@@ -114,7 +129,7 @@ struct SummaryView: View {
                         .help(tr("{0} 起 · {1}", slot.label(tr), bytes(value)))
                 }
             }.frame(maxHeight: .infinity, alignment: .bottom)
-        }.frame(height: 38).accessibilityLabel(tr("最近 15 分鐘裝置寫入量，每 30 秒一格"))
+        }.frame(height: 38).accessibilityLabel(model.window.title(tr) + " · disk0")
     }
 
     private func writers(_ total: Bucket) -> some View {

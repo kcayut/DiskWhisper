@@ -12,6 +12,9 @@ public struct Report {
     public let warning: HistoryWarning?
     public let timeline: [Int: Bucket]
     public let pending: Bool
+    public internal(set) var window = RecentWindow()
+    public internal(set) var latestRate: UInt64?
+    public internal(set) var loading = false
 }
 
 public final class Recorder {
@@ -23,6 +26,11 @@ public final class Recorder {
     private var previous: Snapshot?
     private var timer: DispatchSourceTimer?
     private var detail: Detail
+    private var window = RecentWindow()
+    private var latestRate: UInt64?
+    private var windowData: (key: WindowCacheKey, values: Timeline, warning: HistoryWarning?)?
+    private var loadingKey: WindowCacheKey?
+    private let loader = DispatchQueue(label: "DiskWhisper.history", qos: .utility)
     private var visible = false
     private var day: Date?
     private var usageObserver: ((Int, HistoryWarning?) -> Void)?
@@ -75,6 +83,7 @@ public final class Recorder {
     }
 
     private func sample() {
+        latestRate = nil
         let current = sampler.read()
         if let last = previous, let delta = sampler.sample(from: last, to: current, detail: detail) {
             history.add(delta, now: Int(current.time.timeIntervalSince1970))
@@ -83,12 +92,48 @@ public final class Recorder {
             var reading = Bucket()
             reading.disk = totals.has_disk ? totals.disk : nil
             reading.seconds = totals.seconds
+            if let disk = reading.disk, totals.seconds > 0 {
+                let rate = Double(disk) / totals.seconds
+                latestRate = rate >= Double(UInt64.max) ? UInt64.max : UInt64(rate)
+            }
             evaluate(at: current.time, sample: reading)
         } else {
             evaluate(at: current.time, sample: nil)
         }
         previous = current
         publish()
+    }
+
+    public func setWindow(_ value: RecentWindow) {
+        queue.async {
+            guard self.window != value else { return }
+            self.window = value
+            self.windowData = nil
+            self.publish()
+        }
+    }
+
+    // Disk reads never block the sampler. A save or folder change invalidates any
+    // in-flight result before it can be combined with the current RAM queues.
+    private func prepareWindow(at stamp: Int) -> Bool {
+        guard window.usesArchives else { return true }
+        let key = WindowCacheKey(window, at: stamp, revision: history.revision)
+        if windowData?.key == key { return true }
+        guard loadingKey == nil else { return false }
+        loadingKey = key
+        let archive = history.archive
+        loader.async { [weak self] in
+            let (values, warning) = key.load(archive, at: stamp)
+            guard let self else { return }
+            self.queue.async {
+                self.loadingKey = nil
+                if key == WindowCacheKey(self.window, at: Int(self.previous?.time.timeIntervalSince1970 ?? 0), revision: self.history.revision) {
+                    self.windowData = (key, values, warning)
+                }
+                self.publish()
+            }
+        }
+        return false
     }
 
     public func observe(visible: Bool, day: Date?) {
@@ -106,7 +151,7 @@ public final class Recorder {
     public func observeSummary(_ observer: ((Report) -> Void)?) {
         queue.async {
             self.summary = observer
-            if observer != nil { self.publish() }
+            self.publish()
         }
     }
 
@@ -129,17 +174,24 @@ public final class Recorder {
             let usage = history.bufferBytes, warning = history.warning
             DispatchQueue.main.async { usageObserver(usage, warning) }
         }
+        let needsLive = summary != nil || (visible && day == nil)
+        if !needsLive { windowData = nil }
         guard visible || summary != nil, let current = previous else { return }
-        let stamp = now
-        let recent = summary != nil || day == nil ? history.recent(now: stamp) : [:]
+        let stamp = Int(current.time.timeIntervalSince1970)
+        let ready = needsLive && prepareWindow(at: stamp)
+        let recent = ready ? history.rolling(window, now: stamp, saved: windowData?.values ?? [:]) : [:]
         func report(_ timeline: Timeline, day: Date? = nil, dayWarning: HistoryWarning? = nil) -> Report {
             let warning = history.truncated ? .truncated : history.warning ?? dayWarning
-            return Report(timestamp: current.time, day: day, listed: current.listed,
+            var result = Report(timestamp: current.time, day: day, listed: current.listed,
                           readable: current.entries.count, deviceCounter: current.diskID == nil ? nil : current.bytes,
                           warning: warning, timeline: timeline, pending: history.hasPending)
+            result.window = window
+            result.latestRate = latestRate
+            result.loading = day == nil && !ready
+            return result
         }
         if let summary {
-            let snapshot = report(recent)
+            let snapshot = report(recent, dayWarning: ready ? windowData?.warning : nil)
             DispatchQueue.main.async { summary(snapshot) }
         }
         guard visible, let receive else { return }
@@ -148,7 +200,7 @@ public final class Recorder {
             let range = Int(span.start.timeIntervalSince1970)..<Int(span.end.timeIntervalSince1970)
             snapshot = report(history.day(range, now: stamp), day: day, dayWarning: history.readWarning)
         } else {
-            snapshot = report(recent)
+            snapshot = report(recent, dayWarning: ready ? windowData?.warning : nil)
         }
         DispatchQueue.main.async { receive(snapshot) }
     }

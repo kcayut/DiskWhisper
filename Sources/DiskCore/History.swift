@@ -31,7 +31,7 @@ struct Archive {
         }
     }
 
-    func load(range: Range<Int>) throws -> (Timeline, Int) {
+    func load(range: Range<Int>, bin: (Int) -> Int = { $0 }) throws -> (Timeline, Int) {
         var failed = 0
         let report = RustReport()
         for file in try HistoryFile.list(in: directory) {
@@ -40,7 +40,7 @@ struct Archive {
             do {
                 let part = try SavedHistory.read(file.url).filter { range.contains($0.key) }
                 let file = RustReport()
-                for (time, value) in part { file.add(value, at: time) }
+                for (time, value) in part { file.add(value, at: bin(time)) }
                 if !report.append(file) { failed += 1 }
             } catch { failed += 1 }
         }
@@ -56,6 +56,7 @@ final class History {
     var truncated: Bool { dw_history_truncated(core) }
     private var cachedRange: Range<Int>?
     private var cached: Timeline = [:]
+    private(set) var revision = 0
     private var nextCleanup = 0
     private var limitBytes = 0
     private var retryAfter = 0
@@ -88,6 +89,7 @@ final class History {
     func switchArchive(to newArchive: Archive) {
         // Retain both Rust queues. Only on-disk data belongs to a specific directory.
         archive = newArchive
+        revision += 1
         cachedRange = nil
         cached = [:]
         readWarning = nil
@@ -133,6 +135,7 @@ final class History {
             throw error
         }
         dw_history_saved(core, Int64(now), includeMemory)
+        revision += 1
         retryAfter = 0
         cachedRange = nil
         warning = nil
@@ -161,6 +164,23 @@ final class History {
             dw_history_live(core, Int64(now), destination, RustBucket.collect)
         }
         return values
+    }
+
+    func rolling(_ window: RecentWindow, now: Int, saved: Timeline) -> Timeline {
+        let lower = window.lowerBound(at: now)
+        if !window.usesArchives { return recent(now: now).filter { $0.key >= lower } }
+        // Never add the raw live samples again. Each is also in one of the two
+        // queues or in an acknowledged file, including during a mid-bin flush.
+        var result: Timeline = [:]
+        for (time, value) in saved where time >= lower && time <= now {
+            result[window.bin(time), default: Bucket()].merge(value)
+        }
+        let pending = RustReport()
+        pending.addBuffered(core, now: now, from: lower, step: window.step)
+        for (time, value) in pending.values {
+            result[time, default: Bucket()].merge(value)
+        }
+        return result
     }
 
     func day(_ range: Range<Int>, now: Int) -> Timeline {

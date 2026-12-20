@@ -39,6 +39,14 @@ final class Model: ObservableObject {
         guard let lastSave else { return nil }
         return lastSave.wrote ? tr("已儲存 ") + lastSave.date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: tr.locale)) : tr("沒有新紀錄")
     }
+    @Published var window: RecentWindow {
+        didSet {
+            guard window != oldValue else { return }
+            defaults.set(window.minutes, forKey: "recentMinutes")
+            if day == nil { report = nil }
+            recorder.setWindow(window)
+        }
+    }
     static let allowedMB = 1...256
     @Published var limitMB: Int {
         didSet {
@@ -86,6 +94,7 @@ final class Model: ObservableObject {
         let location = custom.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? directory
         historyDirectory = location
         self.defaults = defaults
+        window = RecentWindow(minutes: defaults.integer(forKey: "recentMinutes"))
         let limit = defaults.integer(forKey: "limitMB")
         limitMB = Self.allowedMB.contains(limit) ? limit : 0
         budgetGB = defaults.integer(forKey: "budgetGB")
@@ -96,10 +105,11 @@ final class Model: ObservableObject {
         self.storage = storage
         saveMemoryOnExit = defaults.object(forKey: "saveMemoryOnExit") as? Bool ?? true
         recorder = Recorder(directory: location, detail: detail, storage: storage, createIfMissing: custom == nil)
+        recorder.setWindow(window)
         recorder.setBufferLimit(bytes: limitMB * 1_000_000)
         setWatch()
         recorder.start { [weak self] report in
-            guard let self, self.visible, self.snapshot == nil, report.day == self.day else { return }
+            guard let self, self.visible, self.snapshot == nil, report.day == self.day, report.window == self.window else { return }
             self.report = report
         }
     }

@@ -28,6 +28,10 @@ final class RustReport {
         withExtendedLifetime(sample) { dw_report_add(handle, Int64(time), sample.handle) }
     }
 
+    func addBuffered(_ history: OpaquePointer, now: Int, from: Int, step: Int) {
+        dw_report_buffered(handle, history, Int64(now), Int64(from), Int64(step))
+    }
+
     func append(_ file: RustReport) -> Bool {
         guard file !== self else { return false }
         return withExtendedLifetime(file) { dw_report_append(handle, file.handle) }

@@ -182,6 +182,21 @@ extern "C" fn dw_history_batch(
 use crate::archive::Report;
 
 #[no_mangle]
+extern "C" fn dw_report_buffered(
+    report: &mut Report,
+    history: &History,
+    now: i64,
+    from: i64,
+    step: i64,
+) {
+    if step > 0 {
+        history.batch(now, true, from, now.saturating_add(1), |time, bucket| {
+            report.add(time / step * step, bucket);
+        });
+    }
+}
+
+#[no_mangle]
 extern "C" fn dw_report_new() -> *mut Report {
     Box::into_raw(Box::default())
 }

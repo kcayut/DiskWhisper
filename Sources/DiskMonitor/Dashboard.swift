@@ -58,12 +58,15 @@ struct PlotData {
             step = 3600
         } else {
             let now = Int((report?.timestamp ?? Date()).timeIntervalSince1970)
-            start = now / 30 * 30 - 900
-            count = 31
-            step = 30
+            let window = report?.window ?? RecentWindow()
+            start = window.bin(window.lowerBound(at: now))
+            step = window.step
+            count = (now - start) / step + 1
         }
         let interval = step
-        slots = (0..<count).map { Slot(id: start + $0 * interval) }
+        let multi = day == nil && !Calendar.current.isDate(Date(timeIntervalSince1970: Double(start)),
+            inSameDayAs: report?.timestamp ?? Date())
+        slots = (0..<count).map { Slot(id: start + $0 * interval, crossesMidnight: multi) }
         for (time, sample) in report?.timeline ?? [:] where time >= start {
             let index = (time - start) / step
             guard slots.indices.contains(index) else { continue }
@@ -89,13 +92,14 @@ struct DashboardContent: View {
     @ObservedObject var model: Model
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
-    @State private var selection: Int?
+    @State var selection: Int?
     @State private var showProcesses = false
     @State private var groupApps = false
     @State private var order = ProcessOrder()
     @State private var filters = ProcessFilters()
     @State private var showFilters = false
     @State private var query: FileQuery?
+    @State private var showWindow = false
     @State private var showDrives = false
     @State private var showWeek = false
     @State private var historyMode: HistoryMode?
@@ -150,6 +154,7 @@ struct DashboardContent: View {
         .background(scheme == .light
                     ? Color(red: 0.947, green: 0.953, blue: 0.974)
                     : Color(nsColor: .windowBackgroundColor))
+        .onChange(of: model.window) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.day) { _, _ in selection = nil; hover = nil }
         .onChange(of: model.snapshot?.id) { _, _ in selection = nil; hover = nil }
         .alert(tr("匯出失敗"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
@@ -217,7 +222,7 @@ struct DashboardContent: View {
     private func deviceTitle(_ picked: Slot?) -> String {
         if picked != nil { return tr("所選時段 · disk0") }
         if model.snapshot != nil { return tr("存檔合計 · disk0") }
-        return live ? tr("近 15 分鐘 · disk0") : tr("當日寫入 · disk0")
+        return live ? model.window.title(tr) + " · disk0" : tr("當日寫入 · disk0")
     }
 
     private var controls: some View {
@@ -225,10 +230,16 @@ struct DashboardContent: View {
             HStack(spacing: 12) {
                 Picker(tr("範圍"), selection: Binding(get: { live },
                     set: { model.day = $0 ? nil : Calendar.current.startOfDay(for: Date()) })) {
-                    Text(tr("最近 15 分鐘")).tag(true)
+                    Text(tr("即時")).tag(true)
                     Text(tr("按日查看")).tag(false)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Spacer()
+                if live {
+                    WindowButton(model: model, open: $showWindow)
+                        .popover(isPresented: $showWindow, arrowEdge: .bottom) {
+                            WindowPicker(model: model) { showWindow = false }.padding(16).frame(width: 320)
+                        }
+                }
+                Spacer(minLength: 0)
                 Button { showDrives = true } label: {
                     if compact { Image(systemName: "internaldrive") } else { Text(tr("磁碟裝置")) }
                 }.controlSize(.small).help(tr("磁碟裝置")).accessibilityLabel(tr("磁碟裝置"))
@@ -241,7 +252,7 @@ struct DashboardContent: View {
                     DeviceCounterLabel(value: report?.deviceCounter)
                     if let report {
                         let seconds = report.timeline.values.reduce(0) { $0 + $1.seconds }
-                        Text(tr("近 15 分鐘已取樣 ") + Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
+                        Text(report.loading ? tr("讀取歷史中…") : tr("已取樣 {0}", Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))))
                             .foregroundStyle(Color.primary.opacity(0.68)).font(.callout).monospacedDigit()
                     }
                 }
@@ -283,7 +294,7 @@ struct DashboardContent: View {
             HStack {
                 Text(tr("寫入趨勢")).font(.headline)
                 if !compact || focused == nil {
-                    Text(data.step == 0 ? tr("每日") : data.step == 30 ? tr("每 30 秒") : data.step >= 3600 ? tr("每 {0} 小時", data.step / 3600) : tr("每 {0} 分鐘", data.step / 60)).foregroundStyle(Color.primary.opacity(0.68))
+                    Text(data.step == 0 ? tr("每日") : data.step < 60 ? tr("每 {0} 秒", data.step) : data.step >= 3600 ? tr("每 {0} 小時", data.step / 3600) : tr("每 {0} 分鐘", data.step / 60)).foregroundStyle(Color.primary.opacity(0.68))
                 }
                 Spacer()
                 if let focused {
@@ -332,7 +343,9 @@ struct DashboardContent: View {
                 } else {
                     Text(data.slots.first?.label(tr) ?? "")
                     Spacer()
-                    Text(data.step == 0 ? tr("點選日期查看當天程序 · 空白表示無資料") : tr("點選長條查看該時段的程序"))
+                    if !compact || data.slots.first?.crossesMidnight != true {
+                        Text(data.step == 0 ? tr("點選日期查看當天程序 · 空白表示無資料") : tr("點選長條查看該時段的程序"))
+                    }
                     Spacer()
                     Text(data.slots.last?.label(tr) ?? "")
                 }
